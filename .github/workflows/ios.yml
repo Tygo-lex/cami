@@ -33,7 +33,7 @@ jobs:
           UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key)[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcodebuild test -project Cami.xcodeproj -scheme Cami \
-            -destination "id=$UDID" -derivedDataPath build/sim \
+            -destination "id=$UDID" -derivedDataPath build/sim -only-testing:CamiTests \
             CODE_SIGNING_ALLOWED=NO
 
       - name: Schermafbeeldingen maken
@@ -48,6 +48,20 @@ jobs:
             sleep 8
             xcrun simctl io "$UDID" screenshot "build/schermen/$SCHERM.png"
           done
+
+      - name: Bedienen als een hand
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          xcrun simctl privacy "$UDID" grant photos-add nl.websignaal.cami
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/schermen/bediening.mp4 &
+          FILM=$!
+          CODE=0
+          xcodebuild test -project Cami.xcodeproj -scheme Cami \
+            -destination "id=$UDID" -derivedDataPath build/sim -only-testing:CamiUITests \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO || CODE=$?
+          kill -INT $FILM && wait $FILM || true
+          exit $CODE
 
       - name: Schermafbeeldingen op een klein scherm
         if: ${{ !cancelled() }}

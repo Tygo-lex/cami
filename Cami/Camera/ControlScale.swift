@@ -35,7 +35,29 @@ enum CameraControl: String, CaseIterable, Identifiable {
         }
     }
 
-    func label(for value: Double) -> String {
+    /// Waarden in derde stops, zoals op elke camera.
+    private static let isoSteps: [Double] = [25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800,
+                                             1000, 1250, 1600, 2000, 2500, 3200, 4000, 5000, 6400, 8000, 10000, 12800,
+                                             16000, 20000, 25600]
+    private static let shutterSteps: [Double] = [32000, 25600, 20000, 16000, 12800, 10000, 8000, 6400, 5000, 4000, 3200,
+                                                 2500, 2000, 1600, 1250, 1000, 800, 640, 500, 400, 320, 250, 200, 160,
+                                                 125, 100, 80, 60, 50, 40, 30, 25, 20, 15, 13, 10, 8, 6, 5, 4, 3]
+        .map { 1 / $0 } + [0.4, 0.5, 0.6, 0.8, 1]
+
+    /// Dichtstbijzijnde gangbare waarde.
+    func nominal(_ value: Double) -> Double {
+        func nearest(_ steps: [Double]) -> Double { steps.min { abs(log($0 / value)) < abs(log($1 / value)) }! }
+        switch self {
+        case .iso: return value > 0 ? nearest(Self.isoSteps) : value
+        case .shutter: return value > 0 ? nearest(Self.shutterSteps) : value
+        case .bias: return (value * 3).rounded() / 3
+        case .focus, .whiteBalance: return value
+        }
+    }
+
+    func label(for exact: Double) -> String {
+        // Lichtcorrectie toont tienden, dus ook de stand tussen twee stops.
+        let value = self == .bias ? exact : nominal(exact)
         switch self {
         case .bias:
             let rounded = (value * 10).rounded() / 10

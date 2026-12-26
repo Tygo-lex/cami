@@ -38,7 +38,11 @@ struct StylesScreen: View {
         .task(id: library.looks.map(\.id)) {
             guard let image = frames.image else { return }
             let looks = library.looks
-            previews = await Task.detached(priority: .userInitiated) { Self.render(image, looks: looks) }.value
+            // Eén keer verkleinen. Daarna verschijnt elk voorbeeld zodra het klaar is.
+            guard let base = await Task.detached(operation: { Self.shrink(image) }).value else { return }
+            for look in looks where !Task.isCancelled {
+                previews[look.id] = await Task.detached { Self.render(base, look: look) }.value
+            }
         }
         .fileImporter(isPresented: $importsLut, allowedContentTypes: [.data]) { result in
             Task {
@@ -85,16 +89,15 @@ struct StylesScreen: View {
         }
     }
 
-    private nonisolated static func render(_ image: CIImage, looks: [Look]) -> [String: CGImage] {
-        let scale = 420 / image.extent.width
+    private nonisolated static func shrink(_ image: CIImage) -> CGImage? {
+        let scale = 360 / image.extent.width
         let small = image.transformed(by: .init(scaleX: scale, y: scale))
-        // Eén keer verkleinen, daarna alleen nog de stijl zelf.
-        guard let base = previewRenderer.createCGImage(small, from: small.extent.integral.insetBy(dx: 1, dy: 1)) else { return [:] }
+        return previewRenderer.createCGImage(small, from: small.extent.integral.insetBy(dx: 1, dy: 1))
+    }
+
+    private nonisolated static func render(_ base: CGImage, look: Look) -> CGImage? {
+        guard let lut = look.lut else { return base }
         let source = CIImage(cgImage: base)
-        var result: [String: CGImage] = [:]
-        for look in looks {
-            result[look.id] = previewRenderer.createCGImage(EditRecipe(look: look).apply(to: source), from: source.extent)
-        }
-        return result
+        return previewRenderer.createCGImage(lut.apply(to: source), from: source.extent)
     }
 }

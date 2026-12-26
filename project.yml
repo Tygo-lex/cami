@@ -49,11 +49,22 @@ targets:
         GENERATE_INFOPLIST_FILE: true
     dependencies:
       - target: Cami
+  CamiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [CamiUITests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: nl.websignaal.cami.uitests
+        GENERATE_INFOPLIST_FILE: true
+    dependencies:
+      - target: Cami
 schemes:
   Cami:
     build:
       targets:
         Cami: all
         CamiTests: [test]
+        CamiUITests: [test]
     test:
-      targets: [CamiTests]
+      targets: [CamiTests, CamiUITests]

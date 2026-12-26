@@ -1,0 +1,81 @@
+import XCTest
+
+/// Bedient de app zoals een hand dat doet: draaien, knijpen, tikken en doorschieten.
+final class HandsOnTests: XCTestCase {
+    private let app = XCUIApplication()
+    private var ring: XCUIElement { app.descendants(matching: .any)["ring"] }
+    private var value: String { ring.value as? String ?? "" }
+
+    override func setUp() {
+        continueAfterFailure = false
+        app.launch()
+        XCTAssertTrue(ring.waitForExistence(timeout: 20))
+    }
+
+    /// Draait de ring een kwartslag, van boven naar links of naar rechts.
+    private func turn(left: Bool) {
+        let frame = ring.frame, scale = 32.0, diameter = frame.height - scale
+        func point(_ x: Double, _ y: Double) -> XCUICoordinate {
+            ring.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.width / 2 + x * diameter, dy: scale + diameter / 2 + y * diameter))
+        }
+        point(0, -0.44).press(forDuration: 0.05, thenDragTo: point(left ? -0.44 : 0.44, 0), withVelocity: .slow, thenHoldForDuration: 0.2)
+    }
+
+    private func readout(_ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", name + ",")).firstMatch
+    }
+
+    private func wait(_ text: String, until condition: @escaping () -> Bool) {
+        let done = expectation(for: NSPredicate { _, _ in condition() }, evaluatedWith: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 20), .completed, text)
+    }
+
+    func testRingTurnsStylesAndSettings() {
+        XCTAssertEqual(value, "Puur")
+        turn(left: true)
+        wait("De ring kiest een stijl") { self.value != "Puur" }
+        let style = value
+        turn(left: false)
+        wait("Terugdraaien geeft een eerdere stijl") { self.value != style }
+
+        readout("ISO").tap()
+        wait("De ring bedient ISO") { self.ring.label == "ISO" }
+        let iso = value
+        turn(left: true)
+        wait("De ring verandert ISO") { (Int(self.value) ?? 0) > (Int(iso) ?? 0) }
+    }
+
+    func testZoomByPinching() {
+        let finder = app.descendants(matching: .any)["Zoeker"].firstMatch
+        XCTAssertTrue(finder.waitForExistence(timeout: 5))
+        finder.pinch(withScale: 3, velocity: 2)
+        wait("Knijpen zoomt in") { !self.app.buttons["Zoom 1"].isSelected }
+        app.buttons["Zoom 0,5"].tap()
+        wait("Tikken kiest de groothoek") { self.app.buttons["Zoom 0,5"].isSelected }
+    }
+
+    func testShootThreeTimesAndEdit() {
+        let shutter = app.buttons["sluiter"]
+        for _ in 0..<3 { shutter.tap() }
+        let album = app.descendants(matching: .any)["album"].firstMatch
+        wait("De foto is verwerkt") { album.label == "Laatste foto bewerken" }
+        album.tap()
+        XCTAssertTrue(app.buttons["Bewaar kopie"].waitForExistence(timeout: 20))
+        app.buttons["Beeld"].tap()
+        turn(left: true)
+        wait("De ring bewerkt de foto") { self.app.buttons["Herstel"].isEnabled }
+        app.buttons["Herstel"].tap()
+        wait("Herstel zet alles terug") { !self.app.buttons["Herstel"].isEnabled }
+        app.buttons["Sluit"].tap()
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+    }
+
+    func testPickStyleFromOverview() {
+        readout("Stijl").tap()
+        let neon = app.buttons["Stijl Neon"]
+        XCTAssertTrue(neon.waitForExistence(timeout: 20))
+        neon.tap()
+        wait("De gekozen stijl staat op de ring") { self.value == "Neon" }
+    }
+}

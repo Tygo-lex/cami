@@ -256,7 +256,8 @@ final class CameraModel {
 
     func set(_ control: CameraControl, position: Double) {
         guard let scale = capabilities.scales[control] else { return }
-        let value = scale.value(at: position)
+        // De ring klikt op hele waarden: 1/80, niet 1/83.
+        let value = min(max(control.nominal(scale.value(at: position)), scale.range.lowerBound), scale.range.upperBound)
         switch control {
         case .bias:
             // Belichtingscorrectie werkt alleen bij automatische belichting.

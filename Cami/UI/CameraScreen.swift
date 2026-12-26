@@ -415,6 +415,7 @@ struct CameraScreen: View {
         } center: {
             ShutterKey(press: $press, isStop: model.countdown != nil) { model.shutterPressed() }
                 .disabled(model.status != .ready || model.isCapturing)
+                .accessibilityIdentifier("sluiter")
                 .accessibilityLabel(model.countdown == nil ? "Maak foto" : "Stop timer")
                 .overlay {
                     Circle().trim(from: 0, to: model.exposed)
@@ -458,6 +459,7 @@ struct CameraScreen: View {
         }
         .menuStyle(.button)
         .buttonStyle(PressStyle())
+        .accessibilityIdentifier("album")
         .accessibilityLabel(model.lastShot == nil ? "Foto kiezen" : "Laatste foto bewerken")
     }
 }

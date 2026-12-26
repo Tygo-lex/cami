@@ -18,7 +18,11 @@ final class CamiTests: XCTestCase {
         XCTAssertEqual(CameraControl.shutter.label(for: 0.5), "0,5 s")
         XCTAssertEqual(CameraControl.bias.label(for: -1.25), "-1,3")
         XCTAssertEqual(CameraControl.bias.label(for: 0.01), "0")
-        XCTAssertEqual(CameraControl.whiteBalance.label(for: 5210), "5200 K")
+        XCTAssertEqual(CameraControl.whiteBalance.label(for: 5210), "5200")
+        // Gangbare waarden, geen 1/83 of ISO 97.
+        XCTAssertEqual(CameraControl.shutter.label(for: 1.0 / 83), "1/80")
+        XCTAssertEqual(CameraControl.iso.label(for: 97), "100")
+        XCTAssertEqual(CameraControl.bias.nominal(-0.7), -2.0 / 3, accuracy: 1e-9)
     }
 
     func testTapMapsToSensor() {

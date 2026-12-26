@@ -70,6 +70,7 @@ struct Dial<Center: View>: View {
                     .contentShape(Annulus(center: middle, outer: diameter / 2 + 30, inner: diameter * 0.31), eoFill: true)
                     .gesture(drag(around: middle))
                     .accessibilityElement()
+                    .accessibilityIdentifier("ring")
                     .accessibilityLabel(label)
                     .accessibilityValue(valueText)
                     .accessibilityAdjustableAction { direction in
@@ -157,7 +158,7 @@ struct Dial<Center: View>: View {
 
     private func settle() {
         guard track.snaps, let turn = live else {
-            live = nil
+            withAnimation(.easeOut(duration: 0.12)) { live = nil }
             return
         }
         withAnimation(.spring(duration: 0.22, bounce: 0.25)) { live = Double(track.detent(at: turn)) * track.notch }

@@ -7,13 +7,14 @@ Native camera-app voor iPhone (iOS 17 en hoger), gebouwd met SwiftUI, AVFoundati
 - Eigen `.cube`-bestanden importeren (3D, bedoeld voor sRGB-beeld)
 - Editor: stijl en sterkte, licht en kleur, korrel, vignet, uitsnijden en rechtzetten. Bewaart altijd een kopie.
 - Opslaan als HEIC, optioneel met RAW (DNG) erbij. De RAW blijft onbewerkt.
-- Tastbare bediening: duimwiel met uitloop, ontspanknop met slag, trillingen en klikken
+- Eén draairing voor alles: stijlen, ISO, sluitertijd, licht, scherpte en witbalans, met klikken, uitloop en aanslag
+- Zoomen door te knijpen of met 0,5×, 1×, 2× en de telelens
+- Doorschieten: verwerken en bewaren gebeurt op de achtergrond
 - Nachtmodus die in het donker vanzelf aangaat: meerdere korte opnames, uitgelijnd en samengevoegd
 - Lange belichting van 2, 4 of 8 seconden uit de hand: water vervaagt, de rest blijft scherp
-- Lichte en donkere behuizing, volgt de weergave van je iPhone
 - Foto's maken met de volumeknoppen of Camera Control (iOS 18 en hoger)
 - Ruw: eigen ontwikkeling van de sensordata zonder ruisonderdrukking of verscherping, met filmkorrel erbovenop
-- Flits, timer, raster, lenskeuze en tikken om scherp te stellen
+- Flits, timer, raster, waterpas, tikken om scherp te stellen en daarna vegen voor lichter of donkerder
 
 ## Lokaal bouwen
 
@@ -27,7 +28,7 @@ Kies in Xcode bij Signing & Capabilities je team om op een iPhone te draaien. De
 
 ## GitHub Actions
 
-De workflow `iOS` test de app in de simulator en levert twee artifacts op: `Cami-unsigned` (IPA) en `schermafbeeldingen`.
+De workflow `iOS` test de app in de simulator, bedient hem met een UI-test en levert twee artifacts op: `Cami-unsigned` (IPA) en `schermafbeeldingen` (met een filmpje van de bediening).
 De IPA is niet ondertekend en moet nog ondertekend worden voordat een iPhone hem installeert.
 
 ## Kleurstijlen
