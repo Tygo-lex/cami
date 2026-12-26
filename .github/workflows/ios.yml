@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  test:
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
@@ -42,6 +42,24 @@ jobs:
           sleep 10
           xcrun simctl io "$UDID" screenshot build/cami.png
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schermafbeelding
+          path: build/cami.png
+          retention-days: 14
+
+  ipa:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode-project genereren
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+
       - name: Release bouwen voor iPhone, zonder ondertekening
         run: |
           xcodebuild build -project Cami.xcodeproj -scheme Cami \
@@ -58,10 +76,4 @@ jobs:
           name: Cami-unsigned
           path: build/Cami-unsigned.ipa
           if-no-files-found: error
-          retention-days: 14
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: schermafbeelding
-          path: build/cami.png
           retention-days: 14
