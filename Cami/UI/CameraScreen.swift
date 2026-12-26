@@ -90,7 +90,7 @@ struct CameraScreen: View {
             model.set(.shutter, position: 0.52)
         case "editor", "aanpassen", "uitsnede":
             guard let data = DemoScene.data() else { return }
-            editor = EditorInput(data: data, look: model.library.looks.first { $0.id == "polder" } ?? .pure)
+            editor = EditorInput(data: data, look: model.library.looks.first { $0.id == "zomer" } ?? .pure)
         default:
             break
         }

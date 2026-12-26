@@ -17,5 +17,22 @@ De bestanden zijn inhoudelijk ongewijzigd, alleen hernoemd:
 | Neon | `cinestill-800t.cube` |
 | Dia | `fuji-velvia-50.cube` |
 | Krant | `ilford-hp5-400-v2.cube` |
+| Markt | `fuji-superia-xtra-400.cube` |
+| Straat | `kodak-trix-400-v2.cube` |
 
 De filmnamen zijn merken van hun eigenaren. Cami en GlassMeter zijn niet aan hen verbonden. Houd deze vermelding en die in de app in stand.
+
+## slay LUTs
+
+De LUT's in `Cami/Luts/slay` komen uit [slay LUTs](https://github.com/slaycamera/luts) (commit `a170904`),
+onder [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+> slay, slaycamera.com
+
+De bestanden zijn inhoudelijk ongewijzigd, alleen hernoemd:
+
+| Cami | Bronbestand |
+|---|---|
+| Amber | `slay-01-amber.cube` |
+| Vaal | `slay-02-fade.cube` |
+| Portret | `slay-05-portrait.cube` |

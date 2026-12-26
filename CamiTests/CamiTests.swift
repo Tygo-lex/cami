@@ -69,12 +69,12 @@ final class CamiTests: XCTestCase {
 
     func testBuiltInLooks() throws {
         let looks = Look.builtIn()
-        XCTAssertEqual(looks.map(\.id), ["klei", "polder", "mist", "kermis", "grafiet",
-                                          "linnen", "zomer", "lente", "neon", "dia", "krant"])
+        XCTAssertEqual(looks.map(\.id), ["linnen", "zomer", "lente", "markt", "neon", "dia",
+                                          "amber", "vaal", "portret", "krant", "straat"])
         for look in looks {
             XCTAssertEqual(EditRecipe(look: look).apply(to: orange).extent, orange.extent, look.name)
         }
-        let pixel = color(of: try XCTUnwrap(looks.first { $0.id == "grafiet" }?.lut).apply(to: orange))
+        let pixel = color(of: try XCTUnwrap(looks.first { $0.id == "krant" }?.lut).apply(to: orange))
         XCTAssertLessThanOrEqual(Int(pixel.max()!) - Int(pixel.min()!), 2)
     }
 

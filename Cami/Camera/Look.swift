@@ -23,11 +23,11 @@ struct Look: Identifiable, Equatable {
 
     /// Leest de meegeleverde LUT's. Rekent even, dus niet op de hoofdthread aanroepen.
     static func builtIn(in bundle: Bundle = .main) -> [Look] {
-        [("klei", "Klei", 0.05, 0.25), ("polder", "Polder", 0.03, 0), ("mist", "Mist", 0.02, 0),
-         ("kermis", "Kermis", 0, 0.2), ("grafiet", "Grafiet", 0.1, 0.35),
-         // Van GlassMeter, zie THIRD_PARTY.md.
-         ("linnen", "Linnen", 0.04, 0), ("zomer", "Zomer", 0.05, 0), ("lente", "Lente", 0.05, 0),
-         ("neon", "Neon", 0.08, 0), ("dia", "Dia", 0, 0), ("krant", "Krant", 0.12, 0)].compactMap { id, name, grain, vignette in
+        // Herkomst en licenties staan in THIRD_PARTY.md en in CreditsScreen.
+        [("linnen", "Linnen", 0.04, 0), ("zomer", "Zomer", 0.05, 0), ("lente", "Lente", 0.05, 0),
+         ("markt", "Markt", 0.06, 0), ("neon", "Neon", 0.08, 0), ("dia", "Dia", 0, 0),
+         ("amber", "Amber", 0, 0), ("vaal", "Vaal", 0, 0), ("portret", "Portret", 0, 0),
+         ("krant", "Krant", 0.12, 0), ("straat", "Straat", 0.12, 0)].compactMap { id, name, grain, vignette in
             guard let url = bundle.url(forResource: id, withExtension: "cube"),
                   let lut = try? CubeLut(contentsOf: url) else { return nil }
             return Look(id: id, name: name, lut: lut, grain: grain, vignette: vignette)

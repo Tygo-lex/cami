@@ -32,6 +32,5 @@ De IPA is niet ondertekend en moet nog ondertekend worden voordat een iPhone hem
 
 ## Kleurstijlen
 
-De meegeleverde LUT's in `Cami/Luts` komen uit `Tools/make_luts.py`. Pas daar een stijl aan en draai het script opnieuw.
-
-Linnen, Zomer, Lente, Neon, Dia en Krant komen van GlassMeter (CC BY 4.0). Zie `THIRD_PARTY.md`.
+Alle meegeleverde LUT's komen van GitHub en vallen onder CC BY 4.0: van GlassMeter en van slay.
+Zie `THIRD_PARTY.md` voor de bronbestanden en de verplichte naamsvermelding.

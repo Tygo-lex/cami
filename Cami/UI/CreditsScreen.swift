@@ -11,17 +11,33 @@ struct CreditsScreen: View {
                 Spacer()
                 Button("Klaar") { dismiss() }.buttonStyle(FlatStyle(isOn: true))
             }
-            Text("Linnen, Zomer, Lente, Neon, Dia en Krant")
-                .font(.headline)
-            Text("Film simulations from GlassMeter by Glass Works (glass-works.ai). De LUT's zijn ongewijzigd en hebben in Cami een eigen naam.")
-            Link("Bronbestanden op GitHub", destination: URL(string: "https://github.com/TrondW/glassmeter-film-looks")!)
-            Link("Licentie: CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
-            Spacer()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    source("Linnen, Zomer, Lente, Markt, Neon, Dia, Krant en Straat",
+                           "Film simulations from GlassMeter by Glass Works (glass-works.ai).",
+                           "https://github.com/TrondW/glassmeter-film-looks")
+                    source("Amber, Vaal en Portret", "LUT's van slay (slaycamera.com).",
+                           "https://github.com/slaycamera/luts")
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("De LUT's zijn ongewijzigd en hebben in Cami een eigen naam. Korrel is door Cami toegevoegd.")
+                        Link("Licentie: CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .tint(.accent)
         .padding(20)
         .foregroundStyle(Color.ink)
         .background(BodyBackground())
         .presentationDetents([.medium, .large])
+    }
+
+    private func source(_ looks: String, _ credit: String, _ address: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(looks).font(.headline)
+            Text(credit)
+            Link("Bronbestanden op GitHub", destination: URL(string: address)!)
+        }
     }
 }
