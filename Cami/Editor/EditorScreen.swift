@@ -180,7 +180,7 @@ struct EditorScreen: View {
         ThumbWheel(label: title, valueText: Self.text(value), position: scale.position(of: value),
                    marks: stride(from: scale.range.lowerBound, through: scale.range.upperBound, by: 10).map {
                        WheelMark(position: scale.position(of: $0), text: Self.text($0))
-                   }, isActive: value.rounded() != 0) { onChange(scale.value(at: $0)) }
+                   }, divisions: 5, isActive: value.rounded() != 0) { onChange(scale.value(at: $0)) }
     }
 
     private static func text(_ value: Double) -> String {

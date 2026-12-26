@@ -276,6 +276,8 @@ struct CameraScreen: View {
                        valueText: model.control.label(for: value),
                        position: scale.position(of: value),
                        marks: model.control.marks(on: scale),
+                       divisions: model.control.divisions,
+                       clearTrailing: model.isManual(model.control) ? 64 : 0,
                        isActive: model.isManual(model.control)) {
                 model.set(model.control, position: $0)
             }
@@ -284,13 +286,7 @@ struct CameraScreen: View {
                 if model.isManual(model.control) {
                     Button("Auto") { model.setAuto(model.control) }
                         .buttonStyle(ChoiceStyle(isOn: true))
-                        .padding(.leading, 36)
                         .padding(.trailing, 8)
-                        .background {
-                            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .bodyLow, location: 0.35)],
-                                           startPoint: .leading, endPoint: .trailing)
-                                .frame(height: 26)
-                        }
                         .offset(y: -13)
                 }
             }

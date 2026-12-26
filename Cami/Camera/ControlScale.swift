@@ -58,6 +58,15 @@ enum CameraControl: String, CaseIterable, Identifiable {
 }
 
 extension CameraControl {
+    /// Streepjes tussen de waarden: derde stops, 5 procent of 200 kelvin.
+    var divisions: Int {
+        switch self {
+        case .bias, .iso, .shutter: 3
+        case .focus: 4
+        case .whiteBalance: 5
+        }
+    }
+
     /// Gegraveerde waarden op het wiel.
     func marks(on scale: ControlScale) -> [WheelMark] {
         let values: [Double] = switch self {

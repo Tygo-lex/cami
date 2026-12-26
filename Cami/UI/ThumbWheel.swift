@@ -37,6 +37,10 @@ struct ThumbWheel: View {
     let valueText: String
     let position: Double
     let marks: [WheelMark]
+    /// Aantal delen tussen twee waarden, bijvoorbeeld derde stops.
+    var divisions = 3
+    /// Ruimte rechts boven het wiel die vrij blijft voor een knop.
+    var clearTrailing: CGFloat = 0
     let isActive: Bool
     let onChange: (Double) -> Void
 
@@ -70,15 +74,19 @@ struct ThumbWheel: View {
             let middle = size.width / 2, scaleHeight: CGFloat = 28
             let last = Double(WheelGeometry.steps)
 
-            for step in 0...WheelGeometry.steps {
-                guard let place = geometry.offset(ofStep: step, position: position) else { continue }
-                let isMajor = marks.contains { abs($0.position * last - Double(step)) < 0.01 }
-                if isMajor { continue }
-                context.fill(Path(CGRect(x: middle + place.x - 0.5, y: 21, width: 1, height: 4)),
-                             with: .color(.ink.opacity(fade(place.facing) * 0.6)))
+            let clearFrom = clearTrailing > 0 ? size.width - clearTrailing : .infinity
+            for (mark, next) in zip(marks, marks.dropFirst()) {
+                for part in 1..<max(divisions, 2) {
+                    let spot = mark.position + (next.position - mark.position) * Double(part) / Double(divisions)
+                    guard let place = geometry.offset(of: spot, position: position), middle + place.x < clearFrom else { continue }
+                    context.fill(Path(CGRect(x: middle + place.x - 0.5, y: 21, width: 1, height: 4)),
+                                 with: .color(.ink.opacity(fade(place.facing) * 0.6)))
+                }
             }
             for mark in marks {
-                guard let place = geometry.offset(of: mark.position, position: position) else { continue }
+                // Een waarde staat er helemaal of helemaal niet, met plaats voor de tekstbreedte.
+                guard let place = geometry.offset(of: mark.position, position: position),
+                      middle + place.x < clearFrom - 18 else { continue }
                 let color = Color.ink.opacity(fade(place.facing))
                 context.fill(Path(CGRect(x: middle + place.x - 0.5, y: 18, width: 1, height: 7)), with: .color(color))
                 context.draw(Text(mark.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(color),
