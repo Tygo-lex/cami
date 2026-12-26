@@ -2,6 +2,8 @@ import CoreImage
 import SwiftUI
 import UniformTypeIdentifiers
 
+private let previewContext = CIContext(options: [.cacheIntermediates: false])
+
 /// Schuifbare strook met per stijl een klein voorbeeld van het huidige beeld.
 struct LookStrip: View {
     let library: LookLibrary
@@ -96,17 +98,15 @@ struct LookStrip: View {
         }
     }
 
-    private static let context = CIContext(options: [.cacheIntermediates: false])
-
     private nonisolated static func render(_ image: CIImage, looks: [Look]) -> [String: CGImage] {
         let scale = 180 / image.extent.width
         let small = image.transformed(by: .init(scaleX: scale, y: scale))
         // Eén keer verkleinen, daarna alleen nog de LUT per stijl.
-        guard let base = context.createCGImage(small, from: small.extent.integral.insetBy(dx: 1, dy: 1)) else { return [:] }
+        guard let base = previewContext.createCGImage(small, from: small.extent.integral.insetBy(dx: 1, dy: 1)) else { return [:] }
         let source = CIImage(cgImage: base)
         var result: [String: CGImage] = [:]
         for look in looks {
-            result[look.id] = look.lut.map { context.createCGImage($0.apply(to: source), from: source.extent) } ?? base
+            result[look.id] = look.lut.map { previewContext.createCGImage($0.apply(to: source), from: source.extent) } ?? base
         }
         return result
     }

@@ -171,7 +171,10 @@ final class CamiTests: XCTestCase {
         func error(_ image: CIImage) -> Double { StableMerge.difference(clean, image) }
         let single = error(shots[merged.reference]), combined = error(merged.image)
         XCTAssertLessThan(combined, single * 1.05, "enkel \(single), samengevoegd \(combined)")
-        XCTAssertLessThan(roughness(merged.image, clean), roughness(shots[merged.reference], clean) * 0.8)
+        let singleNoise = roughness(shots[merged.reference], clean), mergedNoise = roughness(merged.image, clean)
+        XCTAssertGreaterThan(singleNoise, 0.001)
+        XCTAssertLessThan(mergedNoise, singleNoise * 0.8, "enkel \(singleNoise), samengevoegd \(mergedNoise)")
+        print("RUIS enkel \(singleNoise) samengevoegd \(mergedNoise)")
     }
 
     func testLongExposureKeepsStillsSharpAndBlursMotion() {
@@ -202,7 +205,8 @@ final class CamiTests: XCTestCase {
 
     /// Verschil met de schone opname nadat het vaste deel van de ruis eraf is.
     private func roughness(_ image: CIImage, _ clean: CIImage) -> Double {
-        let noise = image.applyingFilter("CISubtractBlendMode", parameters: ["inputBackgroundImage": clean])
+        // Trekt de invoer af van de achtergrond: opname min schoon.
+        let noise = clean.applyingFilter("CISubtractBlendMode", parameters: ["inputBackgroundImage": image])
         let soft = noise.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 4]).cropped(to: photo)
         return StableMerge.difference(flatten(noise, photo), flatten(soft, photo))
     }

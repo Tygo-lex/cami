@@ -34,7 +34,8 @@ jobs:
             -destination "id=$UDID" -derivedDataPath build/sim \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Schermafbeelding maken
+      - name: Schermafbeeldingen maken
+        if: ${{ !cancelled() }}
         run: |
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
@@ -46,6 +47,7 @@ jobs:
           done
 
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: schermafbeeldingen
           path: build/schermen
