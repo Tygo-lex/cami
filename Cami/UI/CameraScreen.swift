@@ -10,6 +10,7 @@ struct CameraScreen: View {
     @State private var aim: Aim?
     @State private var pinchStart: Double?
     @State private var biasStart: Double?
+    @State private var aimBias = false
     @State private var editor: EditorInput?
     @State private var picksPhoto = false
     @State private var showsCredits = false
@@ -44,7 +45,12 @@ struct CameraScreen: View {
             blink = 1
             withAnimation(.easeOut(duration: 0.22)) { blink = 0 }
         }
-        .onChange(of: model.sceneChanges) { aim = nil }
+        .onChange(of: model.sceneChanges) {
+            aim = nil
+            // De correctie hoorde bij het aangetikte punt.
+            if aimBias { model.setAuto(.bias) }
+            aimBias = false
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
@@ -192,6 +198,7 @@ struct CameraScreen: View {
                       let scale = model.capabilities.scales[.bias] else { return }
                 let start = biasStart ?? scale.position(of: model.manual[.bias] ?? 0)
                 biasStart = start
+                aimBias = true
                 model.set(.bias, position: start - drag.translation.height / 700)
             }
             .onEnded { _ in biasStart = nil }

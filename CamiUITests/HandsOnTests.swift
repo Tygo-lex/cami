@@ -3,7 +3,9 @@ import XCTest
 /// Bedient de app zoals een hand dat doet: draaien, knijpen, tikken en doorschieten.
 final class HandsOnTests: XCTestCase {
     private let app = XCUIApplication()
-    private var ring: XCUIElement { app.descendants(matching: .any)["ring"] }
+    /// Onder de editor ligt het camerascherm met zijn eigen ring.
+    private var ringName = "ring"
+    private var ring: XCUIElement { app.descendants(matching: .any)[ringName].firstMatch }
     private var value: String { ring.value as? String ?? "" }
 
     override func setUp() {
@@ -63,6 +65,7 @@ final class HandsOnTests: XCTestCase {
         album.tap()
         XCTAssertTrue(app.buttons["Bewaar kopie"].waitForExistence(timeout: 20))
         app.buttons["Beeld"].tap()
+        ringName = "bewerkring"
         turn(left: true)
         wait("De ring bewerkt de foto") { self.app.buttons["Herstel"].isEnabled }
         app.buttons["Herstel"].tap()

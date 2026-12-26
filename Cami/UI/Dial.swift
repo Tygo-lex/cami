@@ -70,7 +70,7 @@ struct Dial<Center: View>: View {
                     .contentShape(Annulus(center: middle, outer: diameter / 2 + 30, inner: diameter * 0.31), eoFill: true)
                     .gesture(drag(around: middle))
                     .accessibilityElement()
-                    .accessibilityIdentifier("ring")
+                    .accessibilityIdentifier(isCup ? "bewerkring" : "ring")
                     .accessibilityLabel(label)
                     .accessibilityValue(valueText)
                     .accessibilityAdjustableAction { direction in
