@@ -121,7 +121,17 @@ final class CamiTests: XCTestCase {
         XCTAssertEqual(turned.extent, CGRect(x: 0, y: 0, width: 80, height: 60))
     }
 
-    // MARK: Stabiel
+    // MARK: Nacht en lange belichting
+
+    func testNightModeOnlyInTheDark() {
+        XCTAssertFalse(NightMode.isDark(iso: 100, seconds: 1.0 / 125, wasDark: false))
+        XCTAssertTrue(NightMode.isDark(iso: 1600, seconds: 1.0 / 30, wasDark: false))
+        // Rond de grens blijft de stand zoals hij was.
+        XCTAssertFalse(NightMode.isDark(iso: 640, seconds: 1.0 / 30, wasDark: false))
+        XCTAssertTrue(NightMode.isDark(iso: 640, seconds: 1.0 / 30, wasDark: true))
+        XCTAssertEqual(NightMode.shots(iso: 1600, seconds: 1.0 / 30), 4)
+        XCTAssertEqual(NightMode.shots(iso: 3200, seconds: 1.0 / 15), 8)
+    }
 
     private let photo = CGRect(x: 0, y: 0, width: 900, height: 1200)
 

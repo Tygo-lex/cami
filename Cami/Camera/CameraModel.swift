@@ -3,8 +3,19 @@ import Observation
 import UIKit
 
 enum ShootingMode: String, CaseIterable, Identifiable {
-    case photo = "Foto", stable = "Stabiel", long = "Lang"
+    case photo = "Foto", long = "Lang"
     var id: String { rawValue }
+}
+
+/// Bepaalt wanneer het donker genoeg is om meerdere opnames samen te voegen.
+enum NightMode {
+    /// Sluitertijd maal ISO: hoe hoger, hoe minder licht. 1/30 bij ISO 800 is ongeveer 27.
+    static func isDark(iso: Double, seconds: Double, wasDark: Bool) -> Bool {
+        // Twee grenzen, zodat de stand niet heen en weer springt.
+        iso * seconds > (wasDark ? 18 : 27)
+    }
+
+    static func shots(iso: Double, seconds: Double) -> Int { iso * seconds > 80 ? 8 : 4 }
 }
 
 @MainActor
@@ -41,8 +52,9 @@ final class CameraModel {
     var wantsFlash = false
     /// Duur van de lange belichting in seconden.
     var longSeconds = 4
-    /// Op statief hoeft een lange belichting niet uitgelijnd te worden.
-    var onTripod = false
+    /// Nachtmodus gaat vanzelf aan, maar je kunt hem uitzetten.
+    var allowsNight = true
+    private(set) var isDark = false
     let library = LookLibrary()
     @ObservationIgnored let frames = FrameStore()
     @ObservationIgnored private let steadyGate = SteadyGate()
@@ -56,7 +68,7 @@ final class CameraModel {
         let frames = frames
         engine.onFrame = { frames.image = $0 }
         engine.onReading = { [weak self] value in
-            MainActor.assumeIsolated { self?.reading = value }
+            MainActor.assumeIsolated { self?.update(value) }
         }
         engine.onRuntimeError = { [weak self] text in
             MainActor.assumeIsolated { self?.status = .failed(text) }
@@ -144,6 +156,32 @@ final class CameraModel {
         #endif
     }
 
+    // MARK: Nachtmodus
+
+    /// Donker genoeg, en geen instelling die om één losse opname vraagt.
+    var offersNight: Bool {
+        mode == .photo && isDark && !isManual(.iso) && !(wantsFlash && capabilities.supportsFlash)
+            && !(wantsRAW && capabilities.supportsRAW)
+    }
+
+    private var usesNight: Bool { offersNight && allowsNight }
+
+    private func update(_ value: CameraReading) {
+        reading = value
+        // Tijdens een opname staat de belichting anders ingesteld.
+        guard !isCapturing, let iso = value.values[.iso], let seconds = value.values[.shutter] else { return }
+        isDark = NightMode.isDark(iso: iso, seconds: seconds, wasDark: isDark)
+    }
+
+    #if targetEnvironment(simulator)
+    func showNight() {
+        var dark = reading
+        dark.values[.iso] = 1600
+        dark.values[.shutter] = 1.0 / 15
+        update(dark)
+    }
+    #endif
+
     // MARK: Instellingen
 
     func isManual(_ control: CameraControl) -> Bool { manual[control] != nil }
@@ -229,13 +267,14 @@ final class CameraModel {
             progress = nil
         }
         let look = look
-        if mode == .stable || (mode == .long && !onTripod) {
+        let night = usesNight
+        if night || mode == .long {
             progress = "Houd stil"
             await steadyGate.wait()
         }
         shutterCount += 1
         do {
-            let photo = try await takePhoto()
+            let photo = try await takePhoto(night: night)
             guard let original = photo.processed else { throw CameraError.noPhotoData }
             let (data, preview) = try await Task.detached(priority: .userInitiated) {
                 let data = try PhotoStore.render(original, recipe: EditRecipe(look: look))
@@ -255,21 +294,21 @@ final class CameraModel {
         return CapturedPhoto(processed: try await Task.detached(priority: .userInitiated, operation: work).value.data)
     }
 
-    private func takePhoto() async throws -> CapturedPhoto {
+    private func takePhoto(night: Bool) async throws -> CapturedPhoto {
         #if targetEnvironment(simulator)
         return CapturedPhoto(processed: DemoScene.data())
         #else
         if mode == .long {
-            let aligned = !onTripod
-            let shots = try await engine.captureLong(seconds: Double(longSeconds), handheld: aligned) { left in
+            let shots = try await engine.captureLong(seconds: Double(longSeconds)) { left in
                 Task { @MainActor [weak self] in
                     self?.progress = "Houd stil, \(Int(left.rounded(.up))) s"
                 }
             }
-            return try await combine { try StableMerge.longExposure(shots, aligned: aligned) }
+            return try await combine { try StableMerge.longExposure(shots) }
         }
-        if mode == .stable {
-            let shots = try await engine.captureBurst(count: 4)
+        if night {
+            let count = NightMode.shots(iso: reading.values[.iso] ?? 0, seconds: reading.values[.shutter] ?? 0)
+            let shots = try await engine.captureBurst(count: count)
             return try await combine { try StableMerge.merge(shots) }
         }
         return try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,

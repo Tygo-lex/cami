@@ -54,12 +54,12 @@ enum StableMerge {
     // MARK: Lange belichting
 
     /// Middelt alle opnames. Wat stilstaat blijft scherp, wat beweegt vervaagt zoals bij één lange belichting.
-    static func longExposure(_ shots: [Data], aligned: Bool) throws -> Output {
+    static func longExposure(_ shots: [Data]) throws -> Output {
         guard let first = shots.first else { throw CameraError.noPhotoData }
         guard shots.count > 1 else { return Output(data: first, used: 1) }
         let images = shots.compactMap { CIImage(data: $0, options: [.applyOrientationProperty: true]) }
         guard !images.isEmpty else { throw CameraError.noPhotoData }
-        let (image, reference, used) = longExposure(images, aligned: aligned)
+        let (image, reference, used) = longExposure(images, aligned: true)
         return Output(data: try PhotoStore.encode(image, like: images[reference], quality: 0.95), used: used)
     }
 

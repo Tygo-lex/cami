@@ -268,7 +268,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     // MARK: Foto
 
-    /// Reeks korte opnames voor de stabiele stand. Samen vangen ze evenveel licht als één gewone.
+    /// Reeks korte opnames voor de nachtmodus. Samen vangen ze evenveel licht als één gewone.
     func captureBurst(count: Int) async throws -> [Data] {
         // Korter dan 1/250 heeft voor bewegingsonscherpte geen zin meer.
         let locked = await lockAutomatics { max($0 / Double(count), 1.0 / 250) }
@@ -281,9 +281,9 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     }
 
     /// Lange belichting: zo veel mogelijk opnames achter elkaar gedurende `seconds`.
-    /// Uit de hand blijft elke opname kort genoeg om scherp te zijn.
-    func captureLong(seconds: Double, handheld: Bool, onProgress: @escaping (Double) -> Void) async throws -> [Data] {
-        let locked = await lockAutomatics { handheld ? min($0, 1.0 / 15) : $0 }
+    /// Elke opname blijft kort genoeg om uit de hand scherp te zijn.
+    func captureLong(seconds: Double, onProgress: @escaping (Double) -> Void) async throws -> [Data] {
+        let locked = await lockAutomatics { min($0, 1.0 / 15) }
         defer { restore(locked) }
         let clock = ContinuousClock(), start = clock.now
         var shots: [Data] = []

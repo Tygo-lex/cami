@@ -75,6 +75,8 @@ struct CameraScreen: View {
         switch demo {
         case "lang":
             model.mode = .long
+        case "nacht":
+            model.showNight()
         case "wiel":
             showsStyles = false
             model.control = .shutter
@@ -103,7 +105,7 @@ struct CameraScreen: View {
             .accessibilityValue(model.wantsFlash ? "Aan" : "Uit")
             Spacer()
             SlideSwitch(options: ShootingMode.allCases, selection: $model.mode, title: \.rawValue)
-                .frame(width: 234)
+                .frame(width: 168)
                 .disabled(isBusy)
             Spacer()
             Menu {
@@ -116,7 +118,6 @@ struct CameraScreen: View {
                 if model.capabilities.supportsRAW {
                     Toggle("RAW bewaren (stand Foto)", isOn: $model.wantsRAW)
                 }
-                Toggle("Op statief (stand Lang)", isOn: $model.onTripod)
             } label: {
                 Image(systemName: "slider.horizontal.3").font(.title3).frame(width: 44, height: 44).contentShape(.rect)
             }
@@ -132,7 +133,6 @@ struct CameraScreen: View {
         var notes: [String] = []
         if model.timerSeconds > 0 { notes.append("Timer \(model.timerSeconds) s") }
         if model.wantsRAW, model.capabilities.supportsRAW, model.mode == .photo { notes.append("RAW") }
-        if model.onTripod, model.mode == .long { notes.append("Statief") }
         return notes.joined(separator: "  ")
     }
 
@@ -204,9 +204,17 @@ struct CameraScreen: View {
                     }
                 }
             }
+            if model.offersNight {
+                Button { model.allowsNight.toggle() } label: {
+                    Label(model.allowsNight ? "Nacht" : "Nacht uit", systemImage: model.allowsNight ? "moon.fill" : "moon")
+                }
+                .buttonStyle(ChipStyle(isOn: model.allowsNight))
+                .accessibilityLabel("Nachtmodus")
+                .accessibilityValue(model.allowsNight ? "Aan" : "Uit")
+            }
             if !activeNotes.isEmpty {
                 Text(activeNotes).font(.footnote.weight(.medium)).shadow(color: .black.opacity(0.6), radius: 2)
-                    .padding(.top, model.mode == .long ? 0 : 10)
+                    .padding(.top, model.mode == .long || model.offersNight ? 0 : 10)
                     .allowsHitTesting(false)
             }
             Spacer()
