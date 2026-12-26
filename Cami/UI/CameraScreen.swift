@@ -74,6 +74,9 @@ struct CameraScreen: View {
 
     private func openDemoScreen() {
         switch demo {
+        case "lang":
+            model.cycleLong()
+            model.cycleLong()
         case "wiel":
             showsStyles = false
             model.control = .shutter
@@ -94,7 +97,7 @@ struct CameraScreen: View {
     private var options: some View {
         HStack(spacing: 4) {
             if model.capabilities.supportsFlash {
-                option("Flits", isOn: model.wantsFlash) { model.wantsFlash.toggle() } label: {
+                option("Flits", isOn: model.wantsFlash) { model.toggleFlash() } label: {
                     Image(systemName: model.wantsFlash ? "bolt.fill" : "bolt.slash")
                 }
             }
@@ -110,10 +113,14 @@ struct CameraScreen: View {
             option("Raster", isOn: model.showsGrid) { model.showsGrid.toggle() } label: {
                 Image(systemName: "grid")
             }
-            option("Stabiel", isOn: model.wantsStable) { model.wantsStable.toggle() } label: { Text("Stabiel") }
+            option(model.longSeconds == 0 ? "Lange belichting uit" : "Lange belichting \(model.longSeconds) seconden",
+                   isOn: model.longSeconds > 0) { model.cycleLong() } label: {
+                Text(model.longSeconds == 0 ? "Lang" : "Lang \(model.longSeconds) s").monospacedDigit()
+            }
+            option("Stabiel", isOn: model.wantsStable) { model.toggleStable() } label: { Text("Stabiel") }
             Spacer(minLength: 0)
             if model.capabilities.supportsRAW {
-                option("RAW", isOn: model.wantsRAW) { model.wantsRAW.toggle() } label: { Text("RAW") }
+                option("RAW", isOn: model.wantsRAW) { model.toggleRAW() } label: { Text("RAW") }
             }
         }
     }
@@ -121,7 +128,7 @@ struct CameraScreen: View {
     private func option(_ name: String, isOn: Bool, action: @escaping () -> Void,
                         @ViewBuilder label: () -> some View) -> some View {
         Button(action: action, label: label)
-            .buttonStyle(FlatStyle(isOn: isOn, padding: 12))
+            .buttonStyle(FlatStyle(isOn: isOn, padding: 8))
             .accessibilityLabel(name)
             .accessibilityAddTraits(isOn ? .isSelected : [])
     }
@@ -165,7 +172,7 @@ struct CameraScreen: View {
                             .allowsHitTesting(false)
                         if let progress = model.progress {
                             Text(progress)
-                                .font(.headline)
+                                .font(.headline.monospacedDigit())
                                 .padding(.horizontal, 16)
                                 .frame(height: 44)
                                 .background(Color.bottle.opacity(0.85), in: .rect(cornerRadius: 8))

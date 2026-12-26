@@ -39,7 +39,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
           mkdir -p build/schermen
-          for SCHERM in camera wiel editor aanpassen uitsnede; do
+          for SCHERM in camera lang wiel editor aanpassen uitsnede; do
             xcrun simctl launch --terminate-running-process "$UDID" nl.websignaal.cami -scherm "$SCHERM"
             sleep 8
             xcrun simctl io "$UDID" screenshot "build/schermen/$SCHERM.png"

@@ -265,9 +265,10 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     // MARK: Foto
 
     /// Reeks korte opnames voor de stabiele stand. Samen vangen ze evenveel licht als één gewone.
-    func captureBurst(count: Int, shortens: Bool) async throws -> [Data] {
-        let shortened = shortens ? await shortenExposure(by: Double(count)) : false
-        defer { if shortened { setAuto(.iso) } }
+    func captureBurst(count: Int) async throws -> [Data] {
+        // Korter dan 1/250 heeft voor bewegingsonscherpte geen zin meer.
+        let locked = await lockAutomatics { max($0 / Double(count), 1.0 / 250) }
+        defer { restore(locked) }
         var shots: [Data] = []
         for _ in 0..<count {
             if let data = try await capture(raw: false, flash: false, fast: true).processed { shots.append(data) }
@@ -275,28 +276,69 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         return shots
     }
 
-    /// Kortere sluitertijd met hogere ISO. Onder 1/250 heeft dat geen zin meer.
-    private func shortenExposure(by wanted: Double) async -> Bool {
+    /// Lange belichting: zo veel mogelijk opnames achter elkaar gedurende `seconds`.
+    /// Uit de hand blijft elke opname kort genoeg om scherp te zijn.
+    func captureLong(seconds: Double, handheld: Bool, onProgress: @escaping (Double) -> Void) async throws -> [Data] {
+        let locked = await lockAutomatics { handheld ? min($0, 1.0 / 15) : $0 }
+        defer { restore(locked) }
+        let clock = ContinuousClock(), start = clock.now
+        var shots: [Data] = []
+        while true {
+            let elapsed = (clock.now - start) / .seconds(1)
+            if elapsed >= seconds || shots.count >= Self.maxLongShots || Task.isCancelled { break }
+            onProgress(seconds - elapsed)
+            if let data = try await capture(raw: false, flash: false, fast: true).processed { shots.append(data) }
+        }
+        return shots
+    }
+
+    private static let maxLongShots = 60
+
+    private struct Automatics {
+        var exposure = false, whiteBalance = false, focus = false
+    }
+
+    /// Zet automatische belichting, kleur en scherpte vast, zodat alle opnames bij elkaar passen.
+    /// Handmatige instellingen blijven zoals ze zijn.
+    private func lockAutomatics(duration target: @escaping (Double) -> Double) async -> Automatics {
         await withCheckedContinuation { continuation in
             queue.async {
-                guard let device = self.device, device.isExposureModeSupported(.custom) else {
-                    continuation.resume(returning: false)
+                var locked = Automatics()
+                guard let device = self.device, (try? device.lockForConfiguration()) != nil else {
+                    continuation.resume(returning: locked)
                     return
                 }
+                if device.whiteBalanceMode == .continuousAutoWhiteBalance, device.isWhiteBalanceModeSupported(.locked) {
+                    device.whiteBalanceMode = .locked
+                    locked.whiteBalance = true
+                }
+                if device.focusMode == .continuousAutoFocus, device.isFocusModeSupported(.locked) {
+                    device.focusMode = .locked
+                    locked.focus = true
+                }
+                guard device.exposureMode == .continuousAutoExposure, device.isExposureModeSupported(.custom) else {
+                    device.unlockForConfiguration()
+                    continuation.resume(returning: locked)
+                    return
+                }
+                locked.exposure = true
                 let format = device.activeFormat, seconds = device.exposureDuration.seconds
-                let factor = min(wanted, seconds * 250, Double(format.maxISO / device.iso))
-                guard factor > 1.1, (try? device.lockForConfiguration()) != nil else {
-                    continuation.resume(returning: false)
-                    return
-                }
+                // De ISO vangt de kortere tijd op, tot het maximum van de sensor.
+                let factor = min(max(seconds / target(seconds), 1), max(1, Double(format.maxISO / device.iso)))
                 let duration = CMTimeClampToRange(CMTime(seconds: seconds / factor, preferredTimescale: 1_000_000_000),
                                                   range: CMTimeRange(start: format.minExposureDuration,
                                                                      end: format.maxExposureDuration))
                 let iso = min(max(device.iso * Float(factor), format.minISO), format.maxISO)
-                device.setExposureModeCustom(duration: duration, iso: iso) { _ in continuation.resume(returning: true) }
+                device.setExposureModeCustom(duration: duration, iso: iso) { _ in continuation.resume(returning: locked) }
                 device.unlockForConfiguration()
             }
         }
+    }
+
+    private func restore(_ locked: Automatics) {
+        if locked.exposure { setAuto(.iso) }
+        if locked.whiteBalance { setAuto(.whiteBalance) }
+        if locked.focus { setAuto(.focus) }
     }
 
     func capture(raw: Bool, flash: Bool, fast: Bool = false) async throws -> CapturedPhoto {

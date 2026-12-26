@@ -30,17 +30,13 @@ final class CameraModel {
     var control = CameraControl.bias
     var timerSeconds = 0
     var showsGrid = true
-    var wantsRAW = false { didSet { if wantsRAW { wantsStable = false } } }
-    var wantsFlash = false { didSet { if wantsFlash { wantsStable = false } } }
-    /// Meerdere korte opnames samenvoegen. Gaat niet samen met RAW en flits.
-    var wantsStable = false {
-        didSet {
-            if wantsStable {
-                wantsRAW = false
-                wantsFlash = false
-            }
-        }
-    }
+    // RAW en flits werken per losse opname en gaan dus niet samen met een reeks.
+    private(set) var wantsRAW = false
+    private(set) var wantsFlash = false
+    /// Opnames uitlijnen, zodat je geen statief nodig hebt.
+    private(set) var wantsStable = false
+    /// Lange belichting in seconden, 0 is uit.
+    private(set) var longSeconds = 0
 
     let library = LookLibrary()
     @ObservationIgnored let frames = FrameStore()
@@ -179,6 +175,39 @@ final class CameraModel {
                    adjustExposure: !isManual(.iso))
     }
 
+    func toggleRAW() {
+        wantsRAW.toggle()
+        if wantsRAW { stopSeries() }
+    }
+
+    func toggleFlash() {
+        wantsFlash.toggle()
+        if wantsFlash { stopSeries() }
+    }
+
+    func toggleStable() {
+        wantsStable.toggle()
+        if wantsStable { stopSingle() }
+    }
+
+    /// Uit, 2, 4, 8 seconden. Stabiel gaat automatisch aan, op een statief kun je het uitzetten.
+    func cycleLong() {
+        let next = [0: 2, 2: 4, 4: 8][longSeconds] ?? 0
+        if longSeconds == 0 || next == 0 { wantsStable = next > 0 }
+        longSeconds = next
+        if next > 0 { stopSingle() }
+    }
+
+    private func stopSeries() {
+        wantsStable = false
+        longSeconds = 0
+    }
+
+    private func stopSingle() {
+        wantsRAW = false
+        wantsFlash = false
+    }
+
     // MARK: Opname
 
     func shutterPressed() {
@@ -238,15 +267,27 @@ final class CameraModel {
         }
     }
 
+    private func combine(_ work: @escaping @Sendable () throws -> StableMerge.Output) async throws -> CapturedPhoto {
+        progress = "Samenvoegen"
+        return CapturedPhoto(processed: try await Task.detached(priority: .userInitiated, operation: work).value.data)
+    }
+
     private func takePhoto() async throws -> CapturedPhoto {
         #if targetEnvironment(simulator)
         return CapturedPhoto(processed: DemoScene.data())
         #else
+        if longSeconds > 0 {
+            let aligned = wantsStable
+            let shots = try await engine.captureLong(seconds: Double(longSeconds), handheld: aligned) { left in
+                Task { @MainActor [weak self] in
+                    self?.progress = "Houd stil, \(Int(left.rounded(.up))) s"
+                }
+            }
+            return try await combine { try StableMerge.longExposure(shots, aligned: aligned) }
+        }
         if wantsStable {
-            let shots = try await engine.captureBurst(count: 4, shortens: !isManual(.iso))
-            progress = "Samenvoegen"
-            let merged = try await Task.detached(priority: .userInitiated) { try StableMerge.merge(shots) }.value
-            return CapturedPhoto(processed: merged.data)
+            let shots = try await engine.captureBurst(count: 4)
+            return try await combine { try StableMerge.merge(shots) }
         }
         return try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,
                                  flash: wantsFlash && capabilities.supportsFlash)

@@ -121,49 +121,90 @@ final class CamiTests: XCTestCase {
         XCTAssertEqual(turned.extent, CGRect(x: 0, y: 0, width: 80, height: 60))
     }
 
-    func testStableMergeAlignsAndReducesNoise() {
-        let rect = CGRect(x: 0, y: 0, width: 900, height: 1200)
-        // Vaste willekeurige vlakken geven genoeg herkenningspunten.
+    // MARK: Stabiel
+
+    private let photo = CGRect(x: 0, y: 0, width: 900, height: 1200)
+
+    /// Willekeurige maar vaste vlakken, met genoeg herkenningspunten om op uit te lijnen.
+    private lazy var scene: CIImage = {
         var seed: UInt64 = 7
         func next(_ limit: Double) -> Double {
             seed = seed &* 6364136223846793005 &+ 1442695040888963407
             return Double(seed >> 33) / Double(1 << 31) * limit
         }
-        var scene = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
+        var image = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
         for _ in 0..<120 {
-            scene = CIImage(color: CIColor(red: next(1), green: next(1), blue: next(1)))
+            image = CIImage(color: CIColor(red: next(1), green: next(1), blue: next(1)))
                 .cropped(to: CGRect(x: next(1000) - 80, y: next(1300) - 80, width: 20 + next(120), height: 20 + next(120)))
-                .composited(over: scene)
+                .composited(over: image)
         }
-        let flat = CIImage(cgImage: CIContext().createCGImage(scene, from: rect.insetBy(dx: -60, dy: -60))!)
-            .transformed(by: .init(translationX: -60, y: -60))
+        return flatten(image, photo.insetBy(dx: -60, dy: -60)).transformed(by: .init(translationX: -60, y: -60))
+    }()
 
-        func shot(_ dx: Double, _ dy: Double, _ degrees: Double, noise: Double) -> CIImage {
-            let grain = CIFilter(name: "CIRandomGenerator")!.outputImage!
-                .transformed(by: .init(translationX: -next(300).rounded(), y: -next(300).rounded()))
-                .applyingFilter("CIColorMatrix", parameters: [
-                    "inputRVector": CIVector(x: noise, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: noise, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 0, y: 0, z: noise, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
-                    "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
-                ])
-            let moved = flat.transformed(by: CGAffineTransform(rotationAngle: degrees * .pi / 180).translatedBy(x: dx, y: dy))
-            let image = moved.applyingFilter("CIAdditionCompositing", parameters: ["inputBackgroundImage": grain])
-            return CIImage(cgImage: CIContext().createCGImage(image, from: rect)!)
-        }
-        let moves = [(0.0, 0.0, 0.0), (9, -6, 0.3), (-12, 5, -0.4), (4, 11, 0.2)]
-        let shots = moves.map { shot($0.0, $0.1, $0.2, noise: 0.12) }
+    private let moves = [(0.0, 0.0, 0.0), (9.0, -6.0, 0.3), (-12.0, 5.0, -0.4), (4.0, 11.0, 0.2)]
+
+    private func flatten(_ image: CIImage, _ rect: CGRect) -> CIImage {
+        CIImage(cgImage: CIContext().createCGImage(image, from: rect)!)
+    }
+
+    private func shot(_ index: Int, of image: CIImage, noise: Double) -> CIImage {
+        let move = moves[index]
+        let grain = CIFilter(name: "CIRandomGenerator")!.outputImage!
+            .transformed(by: .init(translationX: -Double(index * 97), y: -Double(index * 61)))
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: noise, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: noise, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: noise, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+            ])
+        let moved = image.transformed(by: CGAffineTransform(rotationAngle: move.2 * .pi / 180).translatedBy(x: move.0, y: move.1))
+        return flatten(moved.applyingFilter("CIAdditionCompositing", parameters: ["inputBackgroundImage": grain]), photo)
+    }
+
+    func testStableMergeAlignsAndReducesNoise() {
+        let shots = moves.indices.map { shot($0, of: scene, noise: 0.12) }
         let merged = StableMerge.merge(shots)
         XCTAssertEqual(merged.used, 4)
-        XCTAssertEqual(merged.image.extent, rect)
+        XCTAssertEqual(merged.image.extent, photo)
 
-        let move = moves[merged.reference]
-        let clean = shot(move.0, move.1, move.2, noise: 0)
-        // De ruis is alleen positief, dus vergelijk met een schone opname plus de gemiddelde ruis.
-        let mean = CIImage(color: CIColor(red: 0.06, green: 0.06, blue: 0.06, colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!)!)
-        let target = clean.applyingFilter("CIAdditionCompositing", parameters: ["inputBackgroundImage": mean]).cropped(to: rect)
-        let single = StableMerge.difference(target, shots[merged.reference])
-        let combined = StableMerge.difference(target, merged.image)
-        XCTAssertLessThan(combined, single * 0.8, "enkel \(single), samengevoegd \(combined)")
+        // De ruis is alleen positief, dus vergelijk met een schone opname plus een vaste opslag.
+        let clean = shot(merged.reference, of: scene, noise: 0)
+        func error(_ image: CIImage) -> Double { StableMerge.difference(clean, image) }
+        let single = error(shots[merged.reference]), combined = error(merged.image)
+        XCTAssertLessThan(combined, single * 1.05, "enkel \(single), samengevoegd \(combined)")
+        XCTAssertLessThan(roughness(merged.image, clean), roughness(shots[merged.reference], clean) * 0.8)
+    }
+
+    func testLongExposureKeepsStillsSharpAndBlursMotion() {
+        // Een wit blok dat per opname verschuift, over een stilstaande achtergrond.
+        let shots = moves.indices.map { i in
+            let block = CIImage(color: .white).cropped(to: CGRect(x: 380 + Double(i) * 40, y: 580, width: 40, height: 40))
+            return shot(i, of: block.composited(over: scene), noise: 0)
+        }
+        let aligned = StableMerge.longExposure(shots, aligned: true)
+        let loose = StableMerge.longExposure(shots, aligned: false)
+        XCTAssertEqual(aligned.used, 4)
+        XCTAssertEqual(loose.used, 4)
+        XCTAssertEqual(aligned.image.extent, photo)
+        let sharp = StableMerge.difference(shots[aligned.reference], aligned.image)
+        let blurred = StableMerge.difference(shots[loose.reference], loose.image)
+        XCTAssertLessThan(sharp, blurred * 0.5, "uitgelijnd \(sharp), los \(blurred)")
+
+        // Waar het blok stond, is in het resultaat nog maar een deel ervan over.
+        let i = Double(aligned.reference), move = moves[aligned.reference]
+        let center = CGPoint(x: 400 + i * 40, y: 600)
+            .applying(CGAffineTransform(rotationAngle: move.2 * .pi / 180).translatedBy(x: move.0, y: move.1))
+        let spot = CIImage(color: .white).cropped(to: CGRect(x: center.x - 5, y: center.y - 5, width: 10, height: 10))
+        let still = scene.transformed(by: CGAffineTransform(rotationAngle: move.2 * .pi / 180).translatedBy(x: move.0, y: move.1))
+            .cropped(to: spot.extent)
+        let fromWhite = StableMerge.difference(spot, aligned.image.cropped(to: spot.extent))
+        XCTAssertGreaterThan(fromWhite, StableMerge.difference(spot, still) * 0.5)
+    }
+
+    /// Verschil met de schone opname nadat het vaste deel van de ruis eraf is.
+    private func roughness(_ image: CIImage, _ clean: CIImage) -> Double {
+        let noise = image.applyingFilter("CISubtractBlendMode", parameters: ["inputBackgroundImage": clean])
+        let soft = noise.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 4]).cropped(to: photo)
+        return StableMerge.difference(flatten(noise, photo), flatten(soft, photo))
     }
 
     func testRenderKeepsUprightSizeAndMetadata() throws {

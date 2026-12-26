@@ -51,6 +51,56 @@ enum StableMerge {
         return (result, index, used)
     }
 
+    // MARK: Lange belichting
+
+    /// Middelt alle opnames. Wat stilstaat blijft scherp, wat beweegt vervaagt zoals bij één lange belichting.
+    static func longExposure(_ shots: [Data], aligned: Bool) throws -> Output {
+        guard let first = shots.first else { throw CameraError.noPhotoData }
+        guard shots.count > 1 else { return Output(data: first, used: 1) }
+        let images = shots.compactMap { CIImage(data: $0, options: [.applyOrientationProperty: true]) }
+        guard !images.isEmpty else { throw CameraError.noPhotoData }
+        let (image, reference, used) = longExposure(images, aligned: aligned)
+        return Output(data: try PhotoStore.encode(image, like: images[reference], quality: 0.95), used: used)
+    }
+
+    static func longExposure(_ images: [CIImage], aligned: Bool) -> (image: CIImage, reference: Int, used: Int) {
+        let index = aligned ? steadiest(of: images) : 0
+        let reference = images[index], extent = reference.extent
+        let small = aligned ? analysisImage(reference) : nil
+        // Tussenstand op volle resolutie, zodat nooit meer dan één opname tegelijk uitgepakt is.
+        guard let sum = CIImageAccumulator(extent: extent, format: .RGBAh, colorSpace: linear) else {
+            return (reference, index, 1)
+        }
+        sum.setImage(reference)
+        var used = 1
+        for i in images.indices where i != index && images[i].extent.size == extent.size {
+            autoreleasepool {
+                var frame = images[i]
+                if aligned {
+                    guard let small, let floating = analysisImage(frame),
+                          let corners = align(floating, to: small) else { return }
+                    frame = warp(frame, corners).composited(over: reference).cropped(to: extent)
+                }
+                used += 1
+                let mix = CIFilter.mix()
+                mix.inputImage = frame
+                mix.backgroundImage = sum.image()
+                mix.amount = 1 / Float(used)
+                if let next = mix.outputImage { sum.setImage(next.cropped(to: extent)) }
+            }
+        }
+        return (sum.image(), index, used)
+    }
+
+    private static let linear = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+
+    /// Scherpste opname uit het midden van de reeks: daar is de verschuiving naar begin en eind het kleinst.
+    private static func steadiest(of images: [CIImage]) -> Int {
+        let third = images.count / 3
+        let middle = third..<max(third + 1, images.count - third)
+        return middle.map { ($0, analysisImage(images[$0]).map(detail) ?? 0) }.max { $0.1 < $1.1 }?.0 ?? 0
+    }
+
     // MARK: Uitlijnen
 
     /// Hoekpunten (0...1) waar het beeld naartoe moet: linksonder, rechtsonder, linksboven, rechtsboven.
