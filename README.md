@@ -10,6 +10,7 @@ Native camera-app voor iPhone (iOS 17 en hoger), gebouwd met SwiftUI, AVFoundati
 - Tastbare bediening: duimwiel met uitloop, ontspanknop met slag, trillingen en klikken
 - Stabiele stand: wacht op een stille hand en voegt vier korte opnames uitgelijnd samen
 - Lange belichting van 2, 4 of 8 seconden uit de hand: water vervaagt, de rest blijft scherp
+- Lichte en donkere behuizing, volgt de weergave van je iPhone
 - Flits, timer, raster, lenskeuze en tikken om scherp te stellen
 
 ## Lokaal bouwen

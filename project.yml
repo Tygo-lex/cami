@@ -18,6 +18,10 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: nl.websignaal.cami
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Release:
+          # Testbeeld is alleen voor de simulator.
+          EXCLUDED_SOURCE_FILE_NAMES: demo.jpg
     info:
       path: build/Info.plist
       properties:

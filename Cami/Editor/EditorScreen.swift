@@ -25,12 +25,12 @@ struct EditorScreen: View {
         VStack(spacing: 12) {
             topBar
             picture.frame(maxWidth: .infinity, maxHeight: .infinity)
-            panel.frame(height: 132, alignment: .bottom)
+            panel.frame(height: 136, alignment: .bottom)
             tabs
         }
         .padding(.bottom, 8)
-        .foregroundStyle(Color.chalk)
-        .background(Color.bottle.ignoresSafeArea())
+        .foregroundStyle(Color.ink)
+        .background(BodyBackground())
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .task { await model.load() }
         .interactiveDismissDisabled()
@@ -52,7 +52,7 @@ struct EditorScreen: View {
             Button {
                 Task { if await model.save() { dismiss() } }
             } label: {
-                if model.isSaving { ProgressView().tint(.bottle) } else { Text("Bewaar kopie") }
+                if model.isSaving { ProgressView().tint(.bodyLow) } else { Text("Bewaar kopie") }
             }
             .buttonStyle(FlatStyle(isOn: true))
             .disabled(model.size == nil || model.isSaving)
@@ -72,11 +72,13 @@ struct EditorScreen: View {
                     .gesture(pictureDrag(size: size, scale: crop.width / max(proxy.size.width, 1)))
             }
             .aspectRatio(crop.width / crop.height, contentMode: .fit)
+            .overlay { Rectangle().stroke(Color.black, lineWidth: 2) }
+            .padding(.horizontal, 12)
             .accessibilityElement()
             .accessibilityLabel("Foto")
             .accessibilityHint(tab == .crop ? "Sleep om de uitsnede te verschuiven" : "Houd vast om het origineel te zien")
         } else if model.message == nil {
-            ProgressView().tint(.chalk)
+            ProgressView().tint(.ink)
         }
     }
 
@@ -126,7 +128,7 @@ struct EditorScreen: View {
                             let value = model.recipe.values[item] ?? 0
                             Readout(title: item.title, value: Self.text(value), isSelected: item == adjustment,
                                     isManual: value.rounded() != 0) { adjustment = item }
-                                .frame(minWidth: 72)
+                                .frame(minWidth: 68)
                         }
                     }
                     .padding(.horizontal, 16)
@@ -146,7 +148,7 @@ struct EditorScreen: View {
                             model.recipe.framing.ratio = ratio
                             model.recipe.framing.offset = .zero
                         }
-                        .buttonStyle(FlatStyle(isOn: ratio == model.recipe.framing.ratio, padding: 8))
+                        .buttonStyle(ChoiceStyle(isOn: ratio == model.recipe.framing.ratio))
                         .accessibilityAddTraits(ratio == model.recipe.framing.ratio ? .isSelected : [])
                     }
                     Spacer(minLength: 0)
@@ -156,7 +158,7 @@ struct EditorScreen: View {
                     } label: {
                         Image(systemName: "rotate.right")
                     }
-                    .buttonStyle(FlatStyle(padding: 12))
+                    .buttonStyle(FlatStyle(padding: 8))
                     .accessibilityLabel("Kwartslag draaien")
                 }
                 .padding(.horizontal, 16)
@@ -169,7 +171,6 @@ struct EditorScreen: View {
                     let value = scale.value(at: $0)
                     model.recipe.framing.angle = abs(value) < 0.15 ? 0 : value
                 }
-                .padding(.horizontal, 16)
             }
         }
     }
@@ -180,7 +181,6 @@ struct EditorScreen: View {
                    marks: stride(from: scale.range.lowerBound, through: scale.range.upperBound, by: 10).map {
                        WheelMark(position: scale.position(of: $0), text: Self.text($0))
                    }, isActive: value.rounded() != 0) { onChange(scale.value(at: $0)) }
-            .padding(.horizontal, 16)
     }
 
     private static func text(_ value: Double) -> String {
@@ -193,13 +193,7 @@ struct EditorScreen: View {
     }
 
     private var tabs: some View {
-        HStack(spacing: 4) {
-            ForEach(Tab.allCases) { item in
-                Button { tab = item } label: { Text(item.rawValue).frame(maxWidth: .infinity) }
-                    .buttonStyle(FlatStyle(isOn: item == tab))
-                    .accessibilityAddTraits(item == tab ? .isSelected : [])
-            }
-        }
-        .padding(.horizontal, 16)
+        SlideSwitch(options: Tab.allCases, selection: $tab, title: \.rawValue)
+            .padding(.horizontal, 48)
     }
 }

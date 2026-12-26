@@ -1,13 +1,31 @@
 import SwiftUI
 
+/// Neutrale behuizing: een gekleurde rand zou vertekenen hoe je de kleuren in een foto ziet.
 extension Color {
-    static let bottle = Color(red: 0.055, green: 0.125, blue: 0.115)
-    static let moss = Color(red: 0.105, green: 0.195, blue: 0.18)
-    static let chalk = Color(red: 0.945, green: 0.937, blue: 0.89)
-    static let tangerine = Color(red: 1, green: 0.48, blue: 0.24)
-    static let wheelBand = Color(red: 0.13, green: 0.235, blue: 0.215)
-    static let wheelLight = Color(red: 0.38, green: 0.5, blue: 0.47)
-    static let wheelDark = Color(red: 0.06, green: 0.13, blue: 0.12)
+    static let bodyHigh = adaptive(0xDCDEDC, 0x2A2C2B)
+    static let bodyLow = adaptive(0xC6C9C7, 0x1C1E1D)
+    static let ink = adaptive(0x161817, 0xECEEEC)
+    static let muted = adaptive(0x505552, 0x9DA39F)
+    static let well = adaptive(0xB0B4B1, 0x101211)
+    static let cap = adaptive(0xF3F4F2, 0x474B49)
+    /// Ontspanknop.
+    static let cobalt = Color(red: 0.16, green: 0.3, blue: 0.88)
+    /// Zelf ingestelde waarden.
+    static let accent = adaptive(0x1D43D8, 0x8FA8FF)
+
+    private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
+        func color(_ hex: UInt32) -> UIColor {
+            UIColor(red: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255,
+                    blue: CGFloat(hex & 255) / 255, alpha: 1)
+        }
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? color(dark) : color(light) })
+    }
+}
+
+struct BodyBackground: View {
+    var body: some View {
+        LinearGradient(colors: [.bodyHigh, .bodyLow], startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+    }
 }
 
 /// Vlakke bediening die je voelt in plaats van ziet: klik en trilling bij het indrukken.
@@ -30,7 +48,7 @@ private struct PressBody: View {
     }
 }
 
-/// Tekst- of pictogramknop. Aan is een lichte vulling.
+/// Tekst- of pictogramknop. De hoofdactie krijgt een vulling.
 struct FlatStyle: ButtonStyle {
     var isOn = false
     var padding: CGFloat = 16
@@ -40,47 +58,127 @@ struct FlatStyle: ButtonStyle {
             .font(.subheadline.weight(.medium))
             .lineLimit(1)
             .padding(.horizontal, padding)
-            .frame(minWidth: 44, minHeight: 44)
-            .foregroundStyle(isOn ? Color.bottle : .chalk)
-            .background(isOn ? Color.chalk : .clear, in: .rect(cornerRadius: 8))
+            .frame(minWidth: 44, minHeight: 40)
+            .foregroundStyle(isOn ? Color.bodyHigh : .ink)
+            .background(isOn ? Color.ink : .clear, in: .rect(cornerRadius: 10))
             .contentShape(.rect)
     }
 }
 
-/// De ontspanknop: een holle kap die echt in zijn sokkel zakt.
-struct ShutterStyle: ButtonStyle {
-    private let depth: CGFloat = 8
+/// Keuze in een rij: de gekozen optie is donker en iets zwaarder.
+struct ChoiceStyle: ButtonStyle {
+    let isOn: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        let sink = configuration.isPressed ? depth : 0
-        configuration.label
-            .frame(maxWidth: .infinity)
-            .frame(height: 56)
-            .background {
-                Capsule().fill(Color.tangerine)
-                    .overlay {
-                        Capsule()
-                            .fill(LinearGradient(colors: [.black.opacity(0.2), .black.opacity(0.04)],
-                                                 startPoint: .top, endPoint: .bottom))
-                            .padding(8)
-                    }
-            }
-            .offset(y: sink)
-            .padding(.bottom, depth)
-            .background {
-                Capsule().fill(Color.tangerine)
-                    .overlay { Capsule().fill(Color.black.opacity(0.5)) }
-                    .padding(.top, depth)
-            }
-            .contentShape(.capsule)
-            .animation(.easeOut(duration: 0.08), value: sink)
-            .onChange(of: configuration.isPressed) { _, pressed in
-                if pressed { Tactile.shared.keyDown() } else { Tactile.shared.keyUp() }
-            }
+        PressStyle().makeBody(configuration: configuration)
+            .font(.subheadline.weight(isOn ? .semibold : .regular))
+            .monospacedDigit()
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 44)
+            .foregroundStyle(isOn ? Color.ink : .muted)
+            .contentShape(.rect)
     }
 }
 
-/// Naam met waarde. Oranje betekent: door jou ingesteld.
+/// Keuze die over het zoekerbeeld ligt.
+struct ChipStyle: ButtonStyle {
+    let isOn: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressStyle().makeBody(configuration: configuration)
+            .font(.footnote.weight(.medium))
+            .monospacedDigit()
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .foregroundStyle(isOn ? Color.black : .white)
+            .background(isOn ? Color.white : .black.opacity(0.4), in: .capsule)
+            .padding(.vertical, 6)
+            .contentShape(.rect)
+    }
+}
+
+/// Schuifschakelaar: tik een stand aan of sleep de schuif erheen.
+struct SlideSwitch<Option: Identifiable & Equatable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = (proxy.size.width - 6) / CGFloat(options.count)
+            let index = CGFloat(options.firstIndex(of: selection) ?? 0)
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(Color.well.shadow(.inner(color: .black.opacity(0.35), radius: 1.5, y: 1)))
+                RoundedRectangle(cornerRadius: 7)
+                    .fill(Color.cap)
+                    .shadow(color: .black.opacity(0.35), radius: 1, y: 1)
+                    .frame(width: width)
+                    .padding(.vertical, 3)
+                    .offset(x: 3 + index * width)
+                    .animation(.easeOut(duration: 0.14), value: index)
+                HStack(spacing: 0) {
+                    ForEach(options) { option in
+                        Text(title(option))
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                            .foregroundStyle(option == selection ? Color.ink : .ink.opacity(0.72))
+                            .frame(width: width)
+                            .accessibilityElement()
+                            .accessibilityLabel(title(option))
+                            .accessibilityAddTraits(option == selection ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { choose(option) }
+                    }
+                }
+                .padding(.horizontal, 3)
+            }
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                let place = Int((drag.location.x - 3) / width)
+                choose(options[min(max(place, 0), options.count - 1)])
+            })
+        }
+        .frame(height: 38)
+    }
+
+    private func choose(_ option: Option) {
+        guard option != selection else { return }
+        Tactile.shared.keyDown()
+        selection = option
+    }
+}
+
+/// De ontspanknop: een kobaltblauwe kap die in zijn ring zakt.
+struct ShutterStyle: ButtonStyle {
+    private let depth: CGFloat = 5
+
+    func makeBody(configuration: Configuration) -> some View {
+        let sink = configuration.isPressed ? depth : 0
+        ZStack {
+            Circle().fill(Color.well.shadow(.inner(color: .black.opacity(0.5), radius: 2, y: 2)))
+            // Zijkant van de kap.
+            Circle().fill(Color.cobalt).overlay { Circle().fill(.black.opacity(0.45)) }
+                .padding(7)
+                .offset(y: 2.5)
+            Circle()
+                .fill(LinearGradient(colors: [.black.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom))
+                .background(Color.cobalt, in: .circle)
+                .overlay { configuration.label }
+                .padding(7)
+                .offset(y: sink - 2.5)
+        }
+        .frame(width: 80, height: 80)
+        .contentShape(.circle)
+        .animation(.easeOut(duration: 0.08), value: sink)
+        .onChange(of: configuration.isPressed) { _, pressed in
+            if pressed { Tactile.shared.keyDown() } else { Tactile.shared.keyUp() }
+        }
+    }
+}
+
+/// Naam met waarde. Blauw betekent: door jou ingesteld.
 struct Readout: View {
     let title: String
     let value: String
@@ -91,17 +189,17 @@ struct Readout: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 2) {
-                Text(title).font(.caption)
+                Text(title)
+                    .font(.caption.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Color.ink : .muted)
                 Text(value)
-                    .font(.footnote.weight(.semibold))
+                    .font(.subheadline.weight(isSelected ? .semibold : .medium))
                     .monospacedDigit()
-                    .foregroundStyle(isManual ? Color.tangerine : .chalk)
+                    .foregroundStyle(isManual ? Color.accent : (isSelected ? .ink : .muted))
             }
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, 4)
+            .minimumScaleFactor(0.75)
             .frame(maxWidth: .infinity, minHeight: 44)
-            .background(isSelected ? Color.moss : .clear, in: .rect(cornerRadius: 8))
             .contentShape(.rect)
         }
         .buttonStyle(PressStyle())

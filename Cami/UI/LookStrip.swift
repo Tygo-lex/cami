@@ -23,8 +23,8 @@ struct LookStrip: View {
                     VStack(spacing: 4) {
                         Image(systemName: "plus")
                             .frame(width: 60, height: 44)
-                            .background(Color.moss, in: .rect(cornerRadius: 6))
-                        Text("LUT").font(.caption2)
+                            .background(Color.well, in: .rect(cornerRadius: 5))
+                        Text("LUT").font(.caption2).foregroundStyle(Color.muted)
                     }
                     .contentShape(.rect)
                 }
@@ -32,9 +32,10 @@ struct LookStrip: View {
                 .accessibilityLabel("LUT importeren")
             }
             .padding(.horizontal, 16)
+            .padding(.vertical, 4)
         }
         .scrollIndicators(.hidden)
-        .frame(height: 62)
+        .frame(height: 66)
         .task(id: library.looks.map(\.id)) { await refresh() }
         .fileImporter(isPresented: $importsLut, allowedContentTypes: [.data]) { result in
             Task {
@@ -51,20 +52,22 @@ struct LookStrip: View {
         let isSelected = look == selection
         return Button { selection = look } label: {
             VStack(spacing: 4) {
-                Color.moss
+                Color.well
                     .overlay {
                         if let image = previews[look.id] {
                             Image(decorative: image, scale: 1).resizable().scaledToFill()
                         }
                     }
                     .frame(width: 60, height: 44)
-                    .clipShape(.rect(cornerRadius: 6))
+                    .clipShape(.rect(cornerRadius: 5))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 6)
-                            .strokeBorder(isSelected ? Color.chalk : .clear, lineWidth: 2)
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(isSelected ? Color.ink : .clear, lineWidth: 2)
+                            .padding(-3)
                     }
                 Text(look.name)
                     .font(.caption2.weight(isSelected ? .semibold : .regular))
+                    .foregroundStyle(isSelected ? Color.ink : .muted)
                     .lineLimit(1)
                     .frame(width: 60)
             }

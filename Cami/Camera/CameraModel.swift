@@ -2,6 +2,11 @@ import AVFoundation
 import Observation
 import UIKit
 
+enum ShootingMode: String, CaseIterable, Identifiable {
+    case photo = "Foto", stable = "Stabiel", long = "Lang"
+    var id: String { rawValue }
+}
+
 @MainActor
 @Observable
 final class CameraModel {
@@ -30,20 +35,21 @@ final class CameraModel {
     var control = CameraControl.bias
     var timerSeconds = 0
     var showsGrid = true
-    // RAW en flits werken per losse opname en gaan dus niet samen met een reeks.
-    private(set) var wantsRAW = false
-    private(set) var wantsFlash = false
-    /// Opnames uitlijnen, zodat je geen statief nodig hebt.
-    private(set) var wantsStable = false
-    /// Lange belichting in seconden, 0 is uit.
-    private(set) var longSeconds = 0
-
+    var mode = ShootingMode.photo
+    /// RAW en flits werken per losse opname en gelden dus alleen in de stand Foto.
+    var wantsRAW = false
+    var wantsFlash = false
+    /// Duur van de lange belichting in seconden.
+    var longSeconds = 4
+    /// Op statief hoeft een lange belichting niet uitgelijnd te worden.
+    var onTripod = false
     let library = LookLibrary()
     @ObservationIgnored let frames = FrameStore()
     @ObservationIgnored private let steadyGate = SteadyGate()
     @ObservationIgnored private let engine = CameraEngine()
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var isPrepared = false
+    @ObservationIgnored private var backLens = Lens.wide
     @ObservationIgnored private var isSwitching = false
 
     init() {
@@ -103,6 +109,16 @@ final class CameraModel {
         status = .ready
     }
     #endif
+
+    /// Wisselt tussen de voorkant en de laatst gebruikte lens achterop.
+    func flip() async {
+        if lens == .front {
+            await select(lenses.contains(backLens) ? backLens : .wide)
+        } else {
+            backLens = lens
+            await select(.front)
+        }
+    }
 
     func select(_ newLens: Lens) async {
         guard !isSwitching, !isCapturing else { return }
@@ -175,39 +191,6 @@ final class CameraModel {
                    adjustExposure: !isManual(.iso))
     }
 
-    func toggleRAW() {
-        wantsRAW.toggle()
-        if wantsRAW { stopSeries() }
-    }
-
-    func toggleFlash() {
-        wantsFlash.toggle()
-        if wantsFlash { stopSeries() }
-    }
-
-    func toggleStable() {
-        wantsStable.toggle()
-        if wantsStable { stopSingle() }
-    }
-
-    /// Uit, 2, 4, 8 seconden. Stabiel gaat automatisch aan, op een statief kun je het uitzetten.
-    func cycleLong() {
-        let next = [0: 2, 2: 4, 4: 8][longSeconds] ?? 0
-        if longSeconds == 0 || next == 0 { wantsStable = next > 0 }
-        longSeconds = next
-        if next > 0 { stopSingle() }
-    }
-
-    private func stopSeries() {
-        wantsStable = false
-        longSeconds = 0
-    }
-
-    private func stopSingle() {
-        wantsRAW = false
-        wantsFlash = false
-    }
-
     // MARK: Opname
 
     func shutterPressed() {
@@ -246,7 +229,7 @@ final class CameraModel {
             progress = nil
         }
         let look = look
-        if wantsStable {
+        if mode == .stable || (mode == .long && !onTripod) {
             progress = "Houd stil"
             await steadyGate.wait()
         }
@@ -276,8 +259,8 @@ final class CameraModel {
         #if targetEnvironment(simulator)
         return CapturedPhoto(processed: DemoScene.data())
         #else
-        if longSeconds > 0 {
-            let aligned = wantsStable
+        if mode == .long {
+            let aligned = !onTripod
             let shots = try await engine.captureLong(seconds: Double(longSeconds), handheld: aligned) { left in
                 Task { @MainActor [weak self] in
                     self?.progress = "Houd stil, \(Int(left.rounded(.up))) s"
@@ -285,7 +268,7 @@ final class CameraModel {
             }
             return try await combine { try StableMerge.longExposure(shots, aligned: aligned) }
         }
-        if wantsStable {
+        if mode == .stable {
             let shots = try await engine.captureBurst(count: 4)
             return try await combine { try StableMerge.merge(shots) }
         }

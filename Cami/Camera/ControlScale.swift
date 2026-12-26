@@ -30,8 +30,8 @@ enum CameraControl: String, CaseIterable, Identifiable {
         case .bias: "Licht"
         case .iso: "ISO"
         case .shutter: "Sluiter"
-        case .focus: "Scherpte"
-        case .whiteBalance: "Kleur"
+        case .focus: "Focus"
+        case .whiteBalance: "Wit"
         }
     }
 

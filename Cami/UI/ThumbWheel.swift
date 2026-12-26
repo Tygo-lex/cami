@@ -4,7 +4,7 @@ import SwiftUI
 struct WheelGeometry {
     static let steps = 60
     /// Hoek tussen twee ribbels.
-    static let pitch = Double.pi / 26
+    static let pitch = Double.pi / 52
 
     let radius: Double
 
@@ -47,12 +47,12 @@ struct ThumbWheel: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let geometry = WheelGeometry(radius: proxy.size.width / 2)
+            let geometry = WheelGeometry(radius: proxy.size.width * 0.57)
             wheel(geometry)
                 .contentShape(.rect)
                 .gesture(drag(geometry))
         }
-        .frame(height: 62)
+        .frame(height: 66)
         .onDisappear { spin?.cancel() }
         .accessibilityElement()
         .accessibilityLabel(label)
@@ -64,50 +64,59 @@ struct ThumbWheel: View {
         }
     }
 
+    /// Boven de schaal op de behuizing, onder het rubberen wiel dat eruit steekt.
     private func wheel(_ geometry: WheelGeometry) -> some View {
-        ZStack {
-            Canvas { context, size in
-                let middle = size.width / 2
-                let band: CGFloat = 26
-                let full = CGRect(origin: .zero, size: size)
-                context.fill(Path(full), with: .color(.wheelBand))
+        Canvas { context, size in
+            let middle = size.width / 2, scaleHeight: CGFloat = 28
+            let last = Double(WheelGeometry.steps)
 
-                for step in -26...(WheelGeometry.steps + 26) {
-                    guard let place = geometry.offset(ofStep: step, position: position) else { continue }
-                    let width = max(0.6, geometry.radius * WheelGeometry.pitch * 0.62 * place.facing)
-                    let ridge = CGRect(x: middle + place.x - width / 2, y: band, width: width, height: size.height - band)
-                    // Licht op de linkerflank, schaduw rechts: zo leest elke ribbel als reliëf.
-                    context.fill(Path(ridge), with: .linearGradient(
-                        Gradient(colors: [.wheelLight, .wheelDark]),
-                        startPoint: CGPoint(x: ridge.minX, y: 0), endPoint: CGPoint(x: ridge.maxX, y: 0)))
-                }
-                for mark in marks {
-                    guard let place = geometry.offset(of: mark.position, position: position), place.facing > 0.2 else { continue }
-                    var copy = context
-                    copy.translateBy(x: middle + place.x, y: band / 2)
-                    copy.scaleBy(x: place.facing, y: 1)
-                    copy.draw(Text(mark.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(Color.chalk),
-                              at: .zero)
-                }
-                // Kromming van de cilinder.
-                context.fill(Path(full), with: .linearGradient(
-                    Gradient(stops: [
-                        .init(color: .black.opacity(0.85), location: 0),
-                        .init(color: .black.opacity(0.2), location: 0.22),
-                        .init(color: .clear, location: 0.5),
-                        .init(color: .black.opacity(0.2), location: 0.78),
-                        .init(color: .black.opacity(0.85), location: 1),
-                    ]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
+            for step in 0...WheelGeometry.steps {
+                guard let place = geometry.offset(ofStep: step, position: position) else { continue }
+                let isMajor = marks.contains { abs($0.position * last - Double(step)) < 0.01 }
+                if isMajor { continue }
+                context.fill(Path(CGRect(x: middle + place.x - 0.5, y: 21, width: 1, height: 4)),
+                             with: .color(.ink.opacity(fade(place.facing) * 0.6)))
             }
-            .clipShape(.rect(cornerRadius: 8))
+            for mark in marks {
+                guard let place = geometry.offset(of: mark.position, position: position) else { continue }
+                let color = Color.ink.opacity(fade(place.facing))
+                context.fill(Path(CGRect(x: middle + place.x - 0.5, y: 18, width: 1, height: 7)), with: .color(color))
+                context.draw(Text(mark.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(color),
+                             at: CGPoint(x: middle + place.x, y: 8))
+            }
+            context.fill(Path(CGRect(x: middle - 1, y: 16, width: 2, height: 12)),
+                         with: .color(isActive ? .accent : .ink))
 
-            // Vaste wijzer, onder de waarde.
-            Rectangle()
-                .fill(isActive ? Color.tangerine : .chalk)
-                .frame(width: 2)
-                .padding(.top, 24)
+            let drum = CGRect(x: 0, y: scaleHeight, width: size.width, height: size.height - scaleHeight)
+            context.fill(Path(drum), with: .color(.black))
+            // Fijne ribbels, vier per stap. Licht op de linkerflank geeft het reliëf.
+            let ridges = 4, reach = Int(Double.pi / 2 / WheelGeometry.pitch) * ridges
+            let center = position * last * Double(ridges)
+            for ridge in (Int(center) - reach)...(Int(center) + reach) {
+                guard let place = geometry.offset(of: Double(ridge) / Double(ridges) / last, position: position) else { continue }
+                let width = geometry.radius * WheelGeometry.pitch / Double(ridges) * place.facing
+                let x = middle + place.x - width / 2
+                guard x > -width, x < size.width else { continue }
+                let rect = CGRect(x: x, y: drum.minY + 2, width: width, height: drum.height - 4)
+                context.fill(Path(rect), with: .linearGradient(
+                    Gradient(stops: [
+                        .init(color: Color(white: 0.4 * place.facing), location: 0),
+                        .init(color: Color(white: 0.22 * place.facing), location: 0.35),
+                        .init(color: Color(white: 0.05), location: 0.7),
+                        .init(color: Color(white: 0.02), location: 1),
+                    ]), startPoint: CGPoint(x: rect.minX, y: 0), endPoint: CGPoint(x: rect.maxX, y: 0)))
+            }
+            context.fill(Path(drum), with: .linearGradient(
+                Gradient(stops: [
+                    .init(color: .black.opacity(0.7), location: 0),
+                    .init(color: .clear, location: 0.3),
+                    .init(color: .clear, location: 0.6),
+                    .init(color: .black.opacity(0.75), location: 1),
+                ]), startPoint: CGPoint(x: 0, y: drum.minY), endPoint: CGPoint(x: 0, y: drum.maxY)))
         }
     }
+
+    private func fade(_ facing: Double) -> Double { max(0, min(1, (facing - 0.5) * 2.4)) }
 
     private func drag(_ geometry: WheelGeometry) -> some Gesture {
         DragGesture(minimumDistance: 1)
