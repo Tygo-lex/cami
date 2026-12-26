@@ -1,0 +1,91 @@
+import AVFoundation
+import CoreImage
+import Photos
+
+struct CapturedPhoto {
+    var processed: Data?
+    var raw: Data?
+}
+
+enum CameraError: LocalizedError {
+    case noCamera, notReady, noPhotoData, libraryDenied
+
+    var errorDescription: String? {
+        switch self {
+        case .noCamera: "Geen camera gevonden op dit toestel."
+        case .notReady: "De camera is nog niet klaar."
+        case .noPhotoData: "De foto kon niet worden verwerkt."
+        case .libraryDenied: "Geef Cami in Instellingen toegang om foto's toe te voegen."
+        }
+    }
+}
+
+/// Verzamelt de resultaten van een opname, eventueel HEIC en RAW samen.
+final class PhotoCapture: NSObject, AVCapturePhotoCaptureDelegate {
+    private var result = CapturedPhoto()
+    private var firstError: Error?
+    private let completion: (Result<CapturedPhoto, Error>) -> Void
+
+    init(completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
+        self.completion = completion
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        if let error {
+            firstError = firstError ?? error
+        } else if photo.isRawPhoto {
+            result.raw = photo.fileDataRepresentation()
+        } else {
+            result.processed = photo.fileDataRepresentation()
+        }
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput,
+                     didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        if let error = error ?? firstError {
+            completion(.failure(error))
+        } else if result.processed == nil {
+            completion(.failure(CameraError.noPhotoData))
+        } else {
+            completion(.success(result))
+        }
+    }
+}
+
+enum PhotoStore {
+    private static let context = CIContext(options: [.cacheIntermediates: false])
+
+    /// Past de stijl toe op volle resolutie en behoudt de opnamegegevens.
+    static func render(_ data: Data, look: Look) throws -> Data {
+        if look == .pure { return data }
+        guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
+            throw CameraError.noPhotoData
+        }
+        var properties = source.properties
+        properties[kCGImagePropertyOrientation as String] = 1
+        if var tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
+            tiff[kCGImagePropertyTIFFOrientation as String] = 1
+            properties[kCGImagePropertyTIFFDictionary as String] = tiff
+        }
+        let image = look.apply(to: source).settingProperties(properties)
+        let space = source.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3)!
+        let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        guard let output = context.heifRepresentation(of: image, format: .RGBA8, colorSpace: space,
+                                                      options: [quality: 0.92]) else {
+            throw CameraError.noPhotoData
+        }
+        return output
+    }
+
+    static func save(processed: Data, raw: Data?) async throws {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else { throw CameraError.libraryDenied }
+        try await PHPhotoLibrary.shared().performChanges {
+            let request = PHAssetCreationRequest.forAsset()
+            request.addResource(with: .photo, data: processed, options: nil)
+            if let raw {
+                request.addResource(with: .alternatePhoto, data: raw, options: nil)
+            }
+        }
+    }
+}

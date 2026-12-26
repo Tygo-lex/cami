@@ -1,0 +1,76 @@
+import CoreImage
+import MetalKit
+import SwiftUI
+
+/// Houdt alleen het nieuwste beeld vast, tussen videoqueue en hoofdthread.
+final class FrameStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: CIImage?
+
+    var image: CIImage? {
+        get { lock.withLock { latest } }
+        set { lock.withLock { latest = newValue } }
+    }
+}
+
+struct Viewfinder: UIViewRepresentable {
+    let frames: FrameStore
+    let look: Look
+
+    func makeCoordinator() -> Renderer { Renderer(frames: frames) }
+
+    func makeUIView(context: Context) -> MTKView {
+        let view = MTKView(frame: .zero, device: context.coordinator.device)
+        view.framebufferOnly = false
+        view.colorPixelFormat = .bgra8Unorm
+        view.preferredFramesPerSecond = 30
+        view.isOpaque = true
+        view.delegate = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: MTKView, context: Context) {
+        context.coordinator.look = look
+    }
+
+    final class Renderer: NSObject, MTKViewDelegate {
+        let device = MTLCreateSystemDefaultDevice()
+        var look = Look.pure
+        private let frames: FrameStore
+        private let commands: MTLCommandQueue?
+        private let context: CIContext?
+        private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+
+        init(frames: FrameStore) {
+            self.frames = frames
+            commands = device?.makeCommandQueue()
+            context = commands.map { CIContext(mtlCommandQueue: $0, options: [.cacheIntermediates: false]) }
+        }
+
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+
+        func draw(in view: MTKView) {
+            let size = view.drawableSize
+            guard let source = frames.image, size.width > 0, size.height > 0,
+                  let context, let buffer = commands?.makeCommandBuffer(),
+                  let drawable = view.currentDrawable else { return }
+
+            let extent = source.extent
+            let scale = max(size.width / extent.width, size.height / extent.height)
+            let target = CGRect(origin: .zero, size: size)
+            let fitted = source
+                .transformed(by: .init(translationX: -extent.midX, y: -extent.midY))
+                .transformed(by: .init(scaleX: scale, y: scale))
+                .transformed(by: .init(translationX: size.width / 2, y: size.height / 2))
+                .cropped(to: target)
+
+            let destination = CIRenderDestination(width: Int(size.width), height: Int(size.height),
+                                                  pixelFormat: view.colorPixelFormat, commandBuffer: buffer,
+                                                  mtlTextureProvider: { drawable.texture })
+            destination.colorSpace = colorSpace
+            _ = try? context.startTask(toRender: look.apply(to: fitted), to: destination)
+            buffer.present(drawable)
+            buffer.commit()
+        }
+    }
+}

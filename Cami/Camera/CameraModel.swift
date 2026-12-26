@@ -1,0 +1,222 @@
+import AVFoundation
+import Observation
+import UIKit
+
+@MainActor
+@Observable
+final class CameraModel {
+    enum Status: Equatable {
+        case starting, ready, denied, failed(String)
+    }
+
+    private(set) var status = Status.starting
+    private(set) var lenses: [Lens] = []
+    private(set) var lens = Lens.wide
+    private(set) var capabilities = LensCapabilities()
+    private(set) var reading = CameraReading()
+    /// Handmatig gekozen waarden. Ontbreekt een instelling, dan staat die op automatisch.
+    private(set) var manual: [CameraControl: Double] = [:]
+    private(set) var countdown: Int?
+    private(set) var isCapturing = false
+    private(set) var shutterCount = 0
+    private(set) var thumbnail: UIImage?
+    var message: String?
+
+    var look = Look.pure
+    var control = CameraControl.bias
+    var timerSeconds = 0
+    var showsGrid = true
+    var wantsRAW = false
+    var wantsFlash = false
+
+    @ObservationIgnored let frames = FrameStore()
+    @ObservationIgnored private let engine = CameraEngine()
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var isPrepared = false
+    @ObservationIgnored private var isSwitching = false
+
+    init() {
+        let frames = frames
+        engine.onFrame = { frames.image = $0 }
+        engine.onReading = { [weak self] value in
+            MainActor.assumeIsolated { self?.reading = value }
+        }
+        engine.onRuntimeError = { [weak self] text in
+            MainActor.assumeIsolated { self?.status = .failed(text) }
+        }
+    }
+
+    // MARK: Levenscyclus
+
+    func activate() async {
+        #if targetEnvironment(simulator)
+        prepareDemo()
+        #else
+        guard await AVCaptureDevice.requestAccess(for: .video) else {
+            status = .denied
+            return
+        }
+        if !isPrepared {
+            isPrepared = true
+            lenses = Lens.allCases.filter { $0.device != nil }
+            guard let first = lenses.contains(.wide) ? .wide : lenses.first else {
+                status = .failed(CameraError.noCamera.localizedDescription)
+                return
+            }
+            await select(first)
+        } else if status != .ready {
+            await select(lens)
+        }
+        engine.start()
+        #endif
+    }
+
+    func deactivate() {
+        cancelCountdown()
+        engine.stop()
+    }
+
+    #if targetEnvironment(simulator)
+    /// De simulator heeft geen camera. Een getekend testbeeld maakt de interface wel bruikbaar.
+    private func prepareDemo() {
+        frames.image = DemoScene.image()
+        lenses = Lens.allCases
+        capabilities = LensCapabilities(scales: [
+            .bias: ControlScale(range: -3...3),
+            .iso: ControlScale(range: 50...3200, logarithmic: true),
+            .shutter: ControlScale(range: 0.0001...1, logarithmic: true),
+            .focus: ControlScale(range: 0...1),
+            .whiteBalance: ControlScale(range: 2500...9000),
+        ], supportsRAW: true, supportsFlash: true)
+        reading.values = [.bias: 0, .iso: 100, .shutter: 1 / 125, .focus: 0.6, .whiteBalance: 5200]
+        status = .ready
+    }
+    #endif
+
+    func select(_ newLens: Lens) async {
+        guard !isSwitching, !isCapturing else { return }
+        isSwitching = true
+        defer { isSwitching = false }
+        #if targetEnvironment(simulator)
+        lens = newLens
+        manual = [:]
+        #else
+        do {
+            capabilities = try await engine.select(newLens)
+            lens = newLens
+            manual = [:]
+            if capabilities.scales[control] == nil { control = .bias }
+            status = .ready
+        } catch {
+            if status == .ready {
+                message = error.localizedDescription
+            } else {
+                status = .failed(error.localizedDescription)
+            }
+        }
+        #endif
+    }
+
+    // MARK: Instellingen
+
+    func isManual(_ control: CameraControl) -> Bool { manual[control] != nil }
+
+    func value(of control: CameraControl) -> Double? {
+        manual[control] ?? reading.values[control]
+    }
+
+    func set(_ control: CameraControl, position: Double) {
+        guard let scale = capabilities.scales[control] else { return }
+        let value = scale.value(at: position)
+        switch control {
+        case .bias:
+            // Belichtingscorrectie werkt alleen bij automatische belichting.
+            if isManual(.iso) { setAuto(.iso) }
+            manual[.bias] = value
+            engine.setBias(value)
+        case .iso, .shutter:
+            // iOS vergrendelt ISO en sluitertijd altijd samen.
+            let other: CameraControl = control == .iso ? .shutter : .iso
+            guard let otherValue = self.value(of: other) else { return }
+            if isManual(.bias) { setAuto(.bias) }
+            manual[control] = value
+            manual[other] = otherValue
+            engine.setExposure(iso: manual[.iso]!, seconds: manual[.shutter]!)
+        case .focus:
+            manual[.focus] = value
+            engine.setFocus(value)
+        case .whiteBalance:
+            manual[.whiteBalance] = value
+            engine.setWhiteBalance(kelvin: value)
+        }
+    }
+
+    func setAuto(_ control: CameraControl) {
+        manual[control] = nil
+        if control == .iso { manual[.shutter] = nil }
+        if control == .shutter { manual[.iso] = nil }
+        engine.setAuto(control)
+    }
+
+    func aim(x: Double, y: Double) {
+        manual[.focus] = nil
+        engine.aim(at: PreviewPoint.devicePoint(x: x, y: y, mirrored: lens == .front),
+                   adjustExposure: !isManual(.iso))
+    }
+
+    // MARK: Opname
+
+    func shutterPressed() {
+        if countdown != nil {
+            cancelCountdown()
+            return
+        }
+        guard status == .ready, !isCapturing, !isSwitching else { return }
+        guard timerSeconds > 0 else {
+            Task { await capture() }
+            return
+        }
+        countdown = timerSeconds
+        countdownTask = Task {
+            while let left = countdown, left > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                countdown = left - 1
+            }
+            countdown = nil
+            await capture()
+        }
+    }
+
+    private func cancelCountdown() {
+        countdownTask?.cancel()
+        countdownTask = nil
+        countdown = nil
+    }
+
+    private func capture() async {
+        guard !isCapturing else { return }
+        isCapturing = true
+        defer { isCapturing = false }
+        shutterCount += 1
+        #if targetEnvironment(simulator)
+        message = "De simulator kan geen foto's maken."
+        #else
+        let look = look
+        do {
+            let photo = try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,
+                                                 flash: wantsFlash && capabilities.supportsFlash)
+            let (data, preview) = try await Task.detached(priority: .userInitiated) {
+                guard let processed = photo.processed else { throw CameraError.noPhotoData }
+                let data = try PhotoStore.render(processed, look: look)
+                let preview = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
+                return (data, preview)
+            }.value
+            try await PhotoStore.save(processed: data, raw: photo.raw)
+            thumbnail = preview
+        } catch {
+            message = error.localizedDescription
+        }
+        #endif
+    }
+}
