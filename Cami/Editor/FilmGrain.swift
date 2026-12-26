@@ -90,7 +90,7 @@ enum FilmGrain {
             state ^= state << 13
             state ^= state >> 7
             state ^= state << 17
-            return (Float(state >> 40) + 1) / 16_777_217
+            return (Float(state >> 40) + 1) / 16_777_216
         }
 
         mutating func normals(_ count: Int) -> [Float] {
