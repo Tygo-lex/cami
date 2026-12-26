@@ -479,12 +479,14 @@ struct CameraScreen: View {
 /// Verdeelt het scherm: de foto zo groot mogelijk, de ring nooit kleiner dan goed te draaien is.
 struct DeckLayout {
     static let row: CGFloat = 44, gap: CGFloat = 6
+    /// Ruimte onder de ring, ook op een iPhone zonder rand onderaan.
+    static let margin: CGFloat = 8
 
     let photo: CGSize
     let dial: CGFloat
 
     init(size: CGSize) {
-        let fixed = Self.row + Self.gap + 32
+        let fixed = Self.row + Self.gap + 32 + Self.margin
         let height = max(0, min(size.width * 4 / 3, size.height - fixed - 156))
         photo = CGSize(width: height * 3 / 4, height: height)
         dial = min(max(size.height - height - fixed - 2, 150), 192)

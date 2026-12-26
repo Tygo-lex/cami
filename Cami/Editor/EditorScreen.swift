@@ -30,7 +30,7 @@ struct EditorScreen: View {
                 topBar.frame(height: 48)
                 picture.frame(maxWidth: .infinity, maxHeight: .infinity)
                 choices.frame(height: DeckLayout.row).padding(.top, DeckLayout.gap)
-                deck(layout.dial)
+                deck(layout.dial).padding(.bottom, DeckLayout.margin)
             }
         }
         .foregroundStyle(Color.ivory)

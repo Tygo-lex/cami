@@ -20,9 +20,10 @@ struct CreditsScreen: View {
                            "https://github.com/slaycamera/luts")
                     VStack(alignment: .leading, spacing: 8) {
                         Text("De LUT's zijn ongewijzigd en hebben in Cami een eigen naam. Korrel is door Cami toegevoegd.")
-                        Link("Licentie: CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
-                            .foregroundStyle(Color.signal)
-                            .underline()
+                        Link(destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!) {
+                            Text("Licentie: CC BY 4.0").underline()
+                        }
+                        .foregroundStyle(Color.signal)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
