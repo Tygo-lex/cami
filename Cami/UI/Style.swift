@@ -11,7 +11,7 @@ extension Color {
     /// Ontspanknop.
     static let cobalt = Color(red: 0.16, green: 0.3, blue: 0.88)
     /// Zelf ingestelde waarden.
-    static let accent = adaptive(0x1D43D8, 0x8FA8FF)
+    static let accent = adaptive(0x1A3CC2, 0x8FA8FF)
 
     private static func adaptive(_ light: UInt32, _ dark: UInt32) -> Color {
         func color(_ hex: UInt32) -> UIColor {

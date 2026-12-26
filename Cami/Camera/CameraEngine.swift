@@ -93,6 +93,15 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         guard let device = lens.device else { throw CameraError.noCamera }
         let input = try AVCaptureDeviceInput(device: device)
 
+        try attach(input)
+        self.device = device
+        rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
+        // Pas na het vastleggen kloppen het actieve formaat, de bereiken en de RAW-formaten.
+        resetToAuto(device)
+        return capabilities(of: device)
+    }
+
+    private func attach(_ input: AVCaptureDeviceInput) throws {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         session.sessionPreset = .photo
@@ -116,12 +125,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             session.addOutput(photoOutput)
             session.addOutput(videoOutput)
         }
-
-        self.device = device
-        rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         configureConnection()
-        resetToAuto(device)
-        return capabilities(of: device)
     }
 
     private func configureConnection() {

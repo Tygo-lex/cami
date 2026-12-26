@@ -1,3 +1,4 @@
+import AVKit
 import PhotosUI
 import SwiftUI
 
@@ -60,6 +61,7 @@ struct CameraScreen: View {
                 .onAppear { model.deactivate() }
         }
         .messageAlert($model.message)
+        .modifier(HardwareShutter(isEnabled: editor == nil && model.status == .ready) { model.shutterPressed() })
     }
 
     #if targetEnvironment(simulator)
@@ -334,6 +336,22 @@ struct CameraScreen: View {
             .buttonStyle(PressStyle())
             .accessibilityLabel(model.lens == .front ? "Camera achterop" : "Camera voorop")
             .disabled(isBusy || !model.lenses.contains(.front))
+        }
+    }
+}
+
+/// Volumeknoppen en Camera Control maken een foto. Vereist iOS 18.
+private struct HardwareShutter: ViewModifier {
+    let isEnabled: Bool
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onCameraCaptureEvent(isEnabled: isEnabled) { event in
+                if event.phase == .ended { action() }
+            }
+        } else {
+            content
         }
     }
 }
