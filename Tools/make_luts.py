@@ -46,35 +46,52 @@ def hue_weight(c, axis):
     return max(0.0, c[axis] - max(others))
 
 
+def skin_weight(c):
+    """Hoe sterk een kleur op een huidtint lijkt: rood boven groen boven blauw."""
+    r, g, b = c
+    if not r > g > b:
+        return 0.0
+    balance = (g - b) / (r - b)
+    return max(0.0, 1 - abs(balance - 0.5) / 0.4) * min(1.0, (r - b) * 3)
+
+
 def klei(c):
-    blue = hue_weight(c, 2)
-    c = saturate(c, 0.88 - 0.35 * blue)
-    c = [s_curve(v, 0.35) for v in c]
-    c = split_tone(c, (0.035, 0.008, -0.01), (0.03, 0.008, -0.05))
-    return levels(c, 0.045, 0.975)
+    """Aards en mat: blauw wordt leisteen, groen wordt olijf, zwart wordt bruin."""
+    blue, green = hue_weight(c, 2), hue_weight(c, 1)
+    y = luma(c)
+    c = [c[0] + 0.45 * green + 0.10 * blue, c[1] - 0.04 * green, c[2] - 0.10 * green]
+    c = [mix(v, y, min(0.75, 1.1 * blue)) for v in c]
+    c = saturate(c, 0.78 + 0.12 * skin_weight(c))
+    c = [s_curve(min(max(v, 0), 1), 0.3) for v in c]
+    c = split_tone(c, (0.075, 0.022, -0.02), (0.045, 0.008, -0.085))
+    return levels(c, 0.075, 0.955)
 
 
 def polder(c):
-    green = hue_weight(c, 1)
-    c = [c[0] + 0.22 * green, c[1] - 0.05 * green, c[2] - 0.02 * green]
-    c = saturate(c, 0.92)
-    c = [s_curve(v, 0.3) for v in c]
-    c = split_tone(c, (-0.03, 0.018, 0.022), (0.022, 0.015, -0.03))
-    return levels(c, 0.025, 0.985)
+    """Koel en fris: groen schuift naar blauwgroen, schaduwen naar petrol, licht blijft romig."""
+    green, red = hue_weight(c, 1), hue_weight(c, 0)
+    skin = skin_weight(c)
+    c = [c[0] - 0.18 * green, c[1] - 0.06 * green, c[2] + 0.34 * green]
+    c = saturate(c, 0.9 - 0.25 * red * (1 - skin))
+    c = [s_curve(min(max(v, 0), 1), 0.4) for v in c]
+    c = split_tone(c, (-0.075, 0.03, 0.062), (0.015, 0.018, -0.04))
+    return levels(c, 0.035, 0.98)
 
 
 def mist(c):
-    c = saturate(c, 0.58)
-    c = [v ** 0.9 for v in c]
-    c = split_tone(c, (-0.005, 0.012, 0.04), (-0.012, 0.004, 0.016))
-    return levels(c, 0.1, 0.95)
+    """Licht en stil: weinig kleur, zacht contrast, koel zwart."""
+    c = saturate(c, 0.55 + 0.15 * skin_weight(c))
+    c = [v ** 0.82 for v in c]
+    c = split_tone(c, (-0.01, 0.014, 0.05), (-0.006, 0.004, 0.012))
+    return levels(c, 0.12, 0.965)
 
 
 def kermis(c):
-    red = hue_weight(c, 0)
-    c = saturate(c, 1.3 - 0.2 * red)
-    c = [s_curve(min(max(v, 0), 1), 0.6) for v in c]
-    return split_tone(c, (0.0, -0.008, 0.04), (0.03, 0.006, -0.012))
+    """Vol en helder, maar huidtinten blijven natuurlijk."""
+    red, skin = hue_weight(c, 0), skin_weight(c)
+    c = saturate(c, 1.32 - 0.15 * red - 0.24 * skin)
+    c = [s_curve(min(max(v, 0), 1), 0.5) for v in c]
+    return split_tone(c, (0.004, -0.008, 0.045), (0.022, 0.004, -0.004))
 
 
 def grafiet(c):
