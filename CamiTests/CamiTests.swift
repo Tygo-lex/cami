@@ -82,9 +82,11 @@ final class CamiTests: XCTestCase {
 
     func testFilmCurveIsSmoothAndKeepsEnds() {
         XCTAssertEqual(RawDevelop.film(0), 0)
-        XCTAssertEqual(RawDevelop.film(1), 1, accuracy: 1e-9)
-        XCTAssertEqual(RawDevelop.film(0.18), 0.21, accuracy: 0.02)
-        let values = stride(from: 0.0, through: 1, by: 0.01).map(RawDevelop.film)
+        XCTAssertEqual(RawDevelop.film(RawDevelop.headroom), 1, accuracy: 1e-9)
+        XCTAssertEqual(RawDevelop.film(0.18), 0.18, accuracy: 0.005)
+        // Wit houdt ruimte over voor nog lichtere delen.
+        XCTAssertLessThan(RawDevelop.film(1), 0.75)
+        let values = stride(from: 0.0, through: 8, by: 0.05).map(RawDevelop.film)
         XCTAssertTrue(zip(values, values.dropFirst()).allSatisfy { $0 < $1 })
     }
 
@@ -114,6 +116,11 @@ final class CamiTests: XCTestCase {
         let processed = try XCTUnwrap(CIContext().jpegRepresentation(of: rough, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
         let developed = try XCTUnwrap(CIImage(data: RawDevelop.develop(raw: raw, processed: processed)))
         XCTAssertEqual(developed.extent.size, rough.extent.size)
+        func brightness(_ image: CIImage) -> Double {
+            RawDevelop.luminances(of: image).reduce(0) { $0 + RawDevelop.encode(Double($1)) } / 4096
+        }
+        let wanted = brightness(try XCTUnwrap(CIImage(data: processed)))
+        XCTAssertEqual(brightness(developed), wanted, accuracy: 0.03)
     }
 
     // MARK: Korrel
@@ -311,15 +318,68 @@ final class CamiTests: XCTestCase {
         }
     }
 
-    func testWheelFollowsFinger() throws {
-        let wheel = WheelGeometry(radius: 150)
-        let centered = try XCTUnwrap(wheel.offset(ofStep: 30, position: 0.5))
-        XCTAssertEqual(centered.x, 0, accuracy: 1e-9)
-        XCTAssertEqual(centered.facing, 1, accuracy: 1e-9)
-        // Tien punten vegen naar links schuift de ribbel onder de vinger evenveel op.
-        let moved = try XCTUnwrap(wheel.offset(ofStep: 30, position: 0.5 + 10 / wheel.travel))
-        XCTAssertEqual(moved.x, -10, accuracy: 0.05)
-        XCTAssertNil(wheel.offset(ofStep: 60, position: 0))
+    func testRingFollowsFinger() throws {
+        let center = CGPoint(x: 100, y: 100)
+        // Van boven naar rechts is een kwartslag met de klok mee, ook over de naad links.
+        XCTAssertEqual(DialTrack.rotation(from: CGPoint(x: 100, y: 0), to: CGPoint(x: 200, y: 100), around: center), 90, accuracy: 1e-9)
+        XCTAssertEqual(DialTrack.rotation(from: CGPoint(x: 0, y: 101), to: CGPoint(x: 0, y: 99), around: center), 1.146, accuracy: 0.01)
+
+        let looks = DialTrack.choices(["Puur", "Linnen", "Een heel lange naam"])
+        XCTAssertEqual(looks.sweep, 68)
+        XCTAssertEqual(looks.marks.map(\.text), ["Puur", "Linnen", "Een heel…"])
+        XCTAssertEqual(looks.detent(at: 50), 1)
+        XCTAssertEqual(looks.detent(at: 52), 2)
+
+        // Eén stop is altijd dezelfde draaiing.
+        let iso = CameraControl.iso.track(on: ControlScale(range: 50...3200, logarithmic: true))
+        XCTAssertEqual(iso.sweep, 23 * 6, accuracy: 1e-9)
+    }
+
+    func testZoomPicksTheRightLens() {
+        let all: [Lens] = [.ultraWide, .wide, .tele]
+        XCTAssertEqual(Zoom.lens(for: 0.7, among: all, tele: 5), .ultraWide)
+        XCTAssertEqual(Zoom.lens(for: 1, among: all, tele: 5), .wide)
+        XCTAssertEqual(Zoom.lens(for: 4.9, among: all, tele: 5), .wide)
+        XCTAssertEqual(Zoom.lens(for: 5, among: all, tele: 5), .tele)
+        XCTAssertEqual(Zoom.lens(for: 0.5, among: [.wide], tele: 2), .wide)
+        XCTAssertEqual(Zoom.stops(lenses: all, tele: 5), [0.5, 1, 2, 5])
+        XCTAssertEqual(Zoom.stops(lenses: [.wide], tele: 2), [1, 2])
+        // Beeldhoeken van ongeveer 26 en 77 millimeter.
+        XCTAssertEqual(Zoom.teleFactor(wide: atan(18.0 / 26), tele: atan(18.0 / 77)), 3)
+        XCTAssertEqual(Zoom.label(0.5), "0,5")
+        XCTAssertEqual(Zoom.label(2.04), "2")
+    }
+
+    func testZoomCropKeepsTheMiddle() {
+        let image = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 400, height: 300))
+        let dot = CIImage(color: .blue).cropped(to: CGRect(x: 100, y: 75, width: 200, height: 150)).composited(over: image)
+        let crop = PhotoStore.cropped(dot, by: 2)
+        XCTAssertEqual(crop.extent, CGRect(x: 0, y: 0, width: 200, height: 150))
+        assertColor(crop, [0, 0, 255])
+    }
+
+    func testAttitude() throws {
+        let straight = Attitude.read(x: 0, y: -1, z: 0, upright: 0)
+        XCTAssertEqual(try XCTUnwrap(straight.tilt), 0)
+        XCTAssertEqual(straight.upright, 0)
+        // Met de klok mee op zijn kant: de knoppen draaien terug.
+        let side = Attitude.read(x: 1, y: 0, z: 0, upright: 0)
+        XCTAssertEqual(try XCTUnwrap(side.tilt), 0)
+        XCTAssertEqual(side.upright, -90)
+        // Halverwege blijft de vorige stand staan, plat is er geen waterpas.
+        XCTAssertEqual(Attitude.read(x: 0.69, y: -0.72, z: 0, upright: 0).upright, 0)
+        XCTAssertNil(Attitude.read(x: 0, y: -0.1, z: -0.99, upright: 90).tilt)
+    }
+
+    func testDeckFitsEveryScreen() {
+        for size in [CGSize(width: 375, height: 647), CGSize(width: 393, height: 759), CGSize(width: 402, height: 778),
+                     CGSize(width: 440, height: 860)] {
+            let layout = DeckLayout(size: size)
+            let used = layout.photo.height + DeckLayout.row + DeckLayout.gap + 32 + layout.dial
+            XCTAssertLessThanOrEqual(used, size.height, "\(size)")
+            XCTAssertLessThanOrEqual(layout.photo.width, size.width)
+            XCTAssertGreaterThanOrEqual(layout.dial, 150)
+        }
     }
 
     func testClickSoundIsValidWav() {

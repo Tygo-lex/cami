@@ -24,6 +24,7 @@ struct Viewfinder: UIViewRepresentable {
     func makeUIView(context: Context) -> MTKView {
         let view = MTKView(frame: .zero, device: context.coordinator.device)
         view.framebufferOnly = false
+        (view.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.displayP3)
         view.colorPixelFormat = .bgra8Unorm
         view.preferredFramesPerSecond = 30
         view.isOpaque = true
@@ -44,7 +45,7 @@ struct Viewfinder: UIViewRepresentable {
         private let frames: FrameStore
         private let commands: MTLCommandQueue?
         private let context: CIContext?
-        private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+        private let colorSpace = CGColorSpace(name: CGColorSpace.displayP3)!
 
         init(frames: FrameStore) {
             self.frames = frames

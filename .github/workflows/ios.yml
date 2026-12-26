@@ -24,6 +24,8 @@ jobs:
           brew install xcodegen
           xcodegen generate
           xcodebuild -version
+          # Vanaf Xcode 26 is de Metal-compiler een los onderdeel.
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
 
       - name: Testen in de simulator
         run: |
@@ -41,15 +43,11 @@ jobs:
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
           mkdir -p build/schermen
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100
-          for SCHERM in camera nacht ruw bronnen lang wiel editor aanpassen uitsnede; do
+          for SCHERM in camera stijl nacht ruw lang ring stijlen bronnen editor aanpassen uitsnede; do
             xcrun simctl launch --terminate-running-process "$UDID" nl.websignaal.cami -scherm "$SCHERM"
             sleep 8
             xcrun simctl io "$UDID" screenshot "build/schermen/$SCHERM.png"
           done
-          xcrun simctl ui "$UDID" appearance dark
-          xcrun simctl launch --terminate-running-process "$UDID" nl.websignaal.cami -scherm wiel
-          sleep 8
-          xcrun simctl io "$UDID" screenshot build/schermen/donker.png
 
       - name: Schermafbeeldingen op een klein scherm
         if: ${{ !cancelled() }}
@@ -58,7 +56,7 @@ jobs:
           KLEIN=$(xcrun simctl create klein com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation)
           xcrun simctl bootstatus "$KLEIN" -b
           xcrun simctl install "$KLEIN" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
-          for SCHERM in wiel editor; do
+          for SCHERM in ring editor; do
             xcrun simctl launch --terminate-running-process "$KLEIN" nl.websignaal.cami -scherm "$SCHERM"
             sleep 10
             xcrun simctl io "$KLEIN" screenshot "build/schermen/klein-$SCHERM.png"
@@ -82,6 +80,8 @@ jobs:
           brew install xcodegen
           xcodegen generate
           xcodebuild -version
+          # Vanaf Xcode 26 is de Metal-compiler een los onderdeel.
+          xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
 
       - name: Release bouwen voor iPhone, zonder ondertekening
         run: |

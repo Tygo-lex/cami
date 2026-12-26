@@ -30,7 +30,8 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         ITSAppUsesNonExemptEncryption: false
-        UILaunchScreen: {}
+        UILaunchScreen: {UIColorName: Behuizing}
+        UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSCameraUsageDescription: Cami gebruikt de camera om foto's te maken.
         NSPhotoLibraryAddUsageDescription: Cami bewaart je foto's in de fotobibliotheek.

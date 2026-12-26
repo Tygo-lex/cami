@@ -36,3 +36,6 @@ De bestanden zijn inhoudelijk ongewijzigd, alleen hernoemd:
 | Amber | `slay-01-amber.cube` |
 | Vaal | `slay-02-fade.cube` |
 | Portret | `slay-05-portrait.cube` |
+
+Het testbeeld `Cami/Demo/demo.jpg` komt ook uit deze verzameling (`previews/slay-04-film.jpg`), uitgesneden en vergroot.
+Het is alleen voor de simulator en zit niet in de app.

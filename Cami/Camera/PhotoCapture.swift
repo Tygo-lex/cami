@@ -5,6 +5,8 @@ import Photos
 struct CapturedPhoto {
     var processed: Data?
     var raw: Data?
+    /// Zoom die nog uitgesneden moet worden, 1 is niets.
+    var crop = 1.0
 }
 
 enum CameraError: LocalizedError {
@@ -26,9 +28,16 @@ final class PhotoCapture: NSObject, AVCapturePhotoCaptureDelegate {
     private var result = CapturedPhoto()
     private var firstError: Error?
     private let completion: (Result<CapturedPhoto, Error>) -> Void
+    private let onExposed: (() -> Void)?
 
-    init(completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
+    init(onExposed: (() -> Void)? = nil, completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
+        self.onExposed = onExposed
         self.completion = completion
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput,
+                     didCapturePhotoFor resolvedSettings: AVCaptureResolvedPhotoSettings) {
+        onExposed?()
     }
 
     func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
@@ -66,6 +75,21 @@ enum PhotoStore {
                           quality: recipe.grain > 0 ? 0.96 : 0.92)
     }
 
+    /// Middelste deel van het beeld, voor zoom die de camera niet zelf kon toepassen.
+    static func cropped(_ image: CIImage, by factor: Double) -> CIImage {
+        guard factor > 1 else { return image }
+        let extent = image.extent
+        let area = extent.insetBy(dx: extent.width * (1 - 1 / factor) / 2, dy: extent.height * (1 - 1 / factor) / 2)
+            .integral.intersection(extent)
+        return image.cropped(to: area).transformed(by: .init(translationX: -area.minX, y: -area.minY))
+    }
+
+    static func cropped(_ data: Data, by factor: Double) throws -> Data {
+        guard factor > 1 else { return data }
+        guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else { throw CameraError.noPhotoData }
+        return try encode(cropped(source, by: factor), like: source, quality: 0.95)
+    }
+
     /// Schrijft HEIC met de opnamegegevens en kleurruimte van `source`.
     static func encode(_ image: CIImage, like source: CIImage, quality: Double) throws -> Data {
         var properties = source.properties
@@ -83,6 +107,10 @@ enum PhotoStore {
         let image = image.settingProperties(properties)
         let space = source.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3)!
         let qualityKey = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        // Tien bits per kleur geeft gladde luchten. Lukt dat niet, dan acht.
+        if let output = try? context.heif10Representation(of: image, colorSpace: space, options: [qualityKey: quality]) {
+            return output
+        }
         guard let output = context.heifRepresentation(of: image, format: .RGBA8, colorSpace: space,
                                                       options: [qualityKey: quality]) else {
             throw CameraError.noPhotoData

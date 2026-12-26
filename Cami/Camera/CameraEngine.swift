@@ -6,15 +6,6 @@ enum Lens: String, Identifiable, CaseIterable {
 
     var id: String { rawValue }
 
-    var label: String {
-        switch self {
-        case .ultraWide: "Ruim"
-        case .wide: "Normaal"
-        case .tele: "Tele"
-        case .front: "Voor"
-        }
-    }
-
     // Losse fysieke lenzen: alleen die leveren Bayer-RAW en volledige handbediening.
     var device: AVCaptureDevice? {
         switch self {
@@ -22,6 +13,19 @@ enum Lens: String, Identifiable, CaseIterable {
         case .wide: .default(.builtInWideAngleCamera, for: .video, position: .back)
         case .tele: .default(.builtInTelephotoCamera, for: .video, position: .back)
         case .front: .default(.builtInWideAngleCamera, for: .video, position: .front)
+        }
+    }
+
+    /// Vergroting ten opzichte van de hoofdlens.
+    var magnification: Double {
+        switch self {
+        case .ultraWide: return 0.5
+        case .wide, .front: return 1
+        case .tele:
+            func view(_ lens: Lens) -> Double {
+                Double(lens.device?.formats.map(\.videoFieldOfView).max() ?? 0) * .pi / 360
+            }
+            return Zoom.teleFactor(wide: view(.wide), tele: view(.tele))
         }
     }
 }
@@ -44,11 +48,30 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private var captures: [Int64: PhotoCapture] = [:]
     private var readingTimer: DispatchSourceTimer?
     private var wantsRunning = false
+    /// Houdt het laatste beeld vast terwijl de zoom voor een RAW-opname even wijkt.
+    private var holdsPreview = false
+    var onSceneChange: (() -> Void)?
 
     override init() {
         super.init()
         NotificationCenter.default.addObserver(self, selector: #selector(runtimeError),
                                                name: AVCaptureSession.runtimeErrorNotification, object: session)
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneChanged),
+                                               name: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil)
+    }
+
+    /// Na scherpstellen op een punt keert de camera terug naar automatisch zodra het beeld verandert.
+    @objc private func sceneChanged(_ note: Notification) {
+        withDevice {
+            guard $0.isSubjectAreaChangeMonitoringEnabled else { return }
+            $0.isSubjectAreaChangeMonitoringEnabled = false
+            let center = CGPoint(x: 0.5, y: 0.5)
+            if $0.isFocusPointOfInterestSupported { $0.focusPointOfInterest = center }
+            if $0.isExposurePointOfInterestSupported { $0.exposurePointOfInterest = center }
+            if $0.focusMode != .locked { Self.setAuto(.focus, on: $0) }
+            if $0.exposureMode != .custom { Self.setAuto(.iso, on: $0) }
+            DispatchQueue.main.async { self.onSceneChange?() }
+        }
     }
 
     @objc private func runtimeError(_ note: Notification) {
@@ -98,6 +121,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         // Pas na het vastleggen kloppen het actieve formaat, de bereiken en de RAW-formaten.
         resetToAuto(device)
+        chooseQuality(for: device)
         return capabilities(of: device)
     }
 
@@ -123,9 +147,20 @@ final class CameraEngine: NSObject, @unchecked Sendable {
                 throw CameraError.notReady
             }
             session.addOutput(photoOutput)
+            photoOutput.maxPhotoQualityPrioritization = .quality
             session.addOutput(videoOutput)
         }
         configureConnection()
+    }
+
+    /// Tot 24 megapixel als de lens dat kan, en opnames die elkaar mogen overlappen.
+    private func chooseQuality(for device: AVCaptureDevice) {
+        let sizes = device.activeFormat.supportedMaxPhotoDimensions
+        func pixels(_ size: CMVideoDimensions) -> Int { Int(size.width) * Int(size.height) }
+        if let best = sizes.filter({ pixels($0) <= 26_000_000 }).max(by: { pixels($0) < pixels($1) }) {
+            photoOutput.maxPhotoDimensions = best
+        }
+        if photoOutput.isResponsiveCaptureSupported { photoOutput.isResponsiveCaptureEnabled = true }
     }
 
     private func configureConnection() {
@@ -195,6 +230,14 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         withDevice { Self.setAuto(control, on: $0) }
     }
 
+    /// Digitale zoom binnen de huidige lens.
+    func setZoom(_ factor: Double) {
+        withDevice {
+            let limits = $0.minAvailableVideoZoomFactor...$0.maxAvailableVideoZoomFactor
+            $0.videoZoomFactor = min(max(CGFloat(factor), limits.lowerBound), limits.upperBound)
+        }
+    }
+
     func setBias(_ value: Double) {
         withDevice {
             let bias = min(max(Float(value), $0.minExposureTargetBias), $0.maxExposureTargetBias)
@@ -234,6 +277,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     func aim(at point: CGPoint, adjustExposure: Bool) {
         withDevice {
+            $0.isSubjectAreaChangeMonitoringEnabled = true
             if $0.isFocusPointOfInterestSupported { $0.focusPointOfInterest = point }
             Self.setAuto(.focus, on: $0)
             if adjustExposure {
@@ -345,7 +389,9 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         if locked.focus { setAuto(.focus) }
     }
 
-    func capture(raw: Bool, flash: Bool, fast: Bool = false) async throws -> CapturedPhoto {
+    /// `onExposed` meldt dat de opname binnen is. De verwerking loopt dan nog, maar de volgende foto mag al.
+    func capture(raw: Bool, flash: Bool, fast: Bool = false,
+                 onExposed: (() -> Void)? = nil) async throws -> CapturedPhoto {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.session.isRunning,
@@ -367,14 +413,30 @@ final class CameraEngine: NSObject, @unchecked Sendable {
                     settings.photoQualityPrioritization = .speed
                 } else {
                     settings = AVCapturePhotoSettings(format: format)
-                    if fast { settings.photoQualityPrioritization = .speed }
+                    settings.photoQualityPrioritization = fast ? .speed : .quality
+                    if !fast { settings.maxPhotoDimensions = self.photoOutput.maxPhotoDimensions }
+                }
+                // Bayer-RAW kan alleen zonder zoom. De uitsnede volgt bij het ontwikkelen.
+                let zoom = settings.rawPhotoPixelFormatType != 0 ? self.device?.videoZoomFactor ?? 1 : 1
+                if zoom > 1 {
+                    self.videoQueue.sync { self.holdsPreview = true }
+                    self.applyZoom(1)
                 }
                 if flash, self.photoOutput.supportedFlashModes.contains(.on) { settings.flashMode = .on }
 
                 let id = settings.uniqueID
-                let capture = PhotoCapture { result in
-                    self.queue.async { self.captures[id] = nil }
-                    continuation.resume(with: result)
+                let capture = PhotoCapture(onExposed: zoom > 1 ? nil : onExposed) { result in
+                    self.queue.async {
+                        self.captures[id] = nil
+                        if zoom > 1 {
+                            self.applyZoom(zoom)
+                            self.videoQueue.asyncAfter(deadline: .now() + 0.1) { self.holdsPreview = false }
+                            onExposed?()
+                        }
+                        continuation.resume(with: result.map {
+                            CapturedPhoto(processed: $0.processed, raw: $0.raw, crop: Double(zoom))
+                        })
+                    }
                 }
                 self.captures[id] = capture
                 self.photoOutput.capturePhoto(with: settings, delegate: capture)
@@ -383,10 +445,19 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     }
 }
 
+private extension CameraEngine {
+    /// Alleen aanroepen op `queue`.
+    func applyZoom(_ factor: CGFloat) {
+        guard let device, (try? device.lockForConfiguration()) != nil else { return }
+        device.videoZoomFactor = factor
+        device.unlockForConfiguration()
+    }
+}
+
 extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
-        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        guard !holdsPreview, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         onFrame?(CIImage(cvPixelBuffer: buffer))
     }
 }

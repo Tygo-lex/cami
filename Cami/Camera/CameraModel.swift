@@ -36,6 +36,15 @@ final class CameraModel {
     private(set) var isCapturing = false
     /// Tekst in de zoeker tijdens een stabiele opname.
     private(set) var progress: String?
+    /// Deel van de lange belichting dat klaar is, 0...1.
+    private(set) var exposed = 0.0
+    /// Foto's die nog verwerkt of bewaard worden.
+    private(set) var pending = 0
+    /// Telt op als het beeld verandert na scherpstellen op een punt.
+    private(set) var sceneChanges = 0
+    /// Vergroting ten opzichte van de hoofdlens.
+    private(set) var zoom = 1.0
+    private(set) var teleFactor = 2.0
     private(set) var shutterCount = 0
     private(set) var thumbnail: UIImage?
     /// Laatste opname zonder stijl, voor de editor.
@@ -46,6 +55,7 @@ final class CameraModel {
     var control = CameraControl.bias
     var timerSeconds = 0
     var showsGrid = true
+    var showsLevel = true
     var mode = ShootingMode.photo
     /// RAW en flits werken per losse opname en gelden dus alleen in de stand Foto.
     var wantsRAW = false
@@ -59,11 +69,13 @@ final class CameraModel {
     private(set) var isDark = false
     let library = LookLibrary()
     @ObservationIgnored let frames = FrameStore()
-    @ObservationIgnored private let steadyGate = SteadyGate()
+    let attitude = Attitude()
+    @ObservationIgnored private var darkroom: Task<Void, Never>?
+    @ObservationIgnored private var captureID = 0
     @ObservationIgnored private let engine = CameraEngine()
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var isPrepared = false
-    @ObservationIgnored private var backLens = Lens.wide
+    @ObservationIgnored private var backZoom = 1.0
     @ObservationIgnored private var isSwitching = false
 
     init() {
@@ -71,6 +83,9 @@ final class CameraModel {
         engine.onFrame = { frames.image = $0 }
         engine.onReading = { [weak self] value in
             MainActor.assumeIsolated { self?.update(value) }
+        }
+        engine.onSceneChange = { [weak self] in
+            MainActor.assumeIsolated { self?.sceneChanges += 1 }
         }
         engine.onRuntimeError = { [weak self] text in
             MainActor.assumeIsolated { self?.status = .failed(text) }
@@ -90,6 +105,7 @@ final class CameraModel {
         if !isPrepared {
             isPrepared = true
             lenses = Lens.allCases.filter { $0.device != nil }
+            if lenses.contains(.tele) { teleFactor = Lens.tele.magnification }
             guard let first = lenses.contains(.wide) ? .wide : lenses.first else {
                 status = .failed(CameraError.noCamera.localizedDescription)
                 return
@@ -99,12 +115,14 @@ final class CameraModel {
             await select(lens)
         }
         engine.start()
+        attitude.start()
         #endif
     }
 
     func deactivate() {
         cancelCountdown()
         engine.stop()
+        attitude.stop()
     }
 
     #if targetEnvironment(simulator)
@@ -112,6 +130,7 @@ final class CameraModel {
     private func prepareDemo() {
         frames.image = DemoScene.image()
         lenses = Lens.allCases
+        teleFactor = 5
         capabilities = LensCapabilities(scales: [
             .bias: ControlScale(range: -3...3),
             .iso: ControlScale(range: 50...3200, logarithmic: true),
@@ -124,14 +143,47 @@ final class CameraModel {
     }
     #endif
 
-    /// Wisselt tussen de voorkant en de laatst gebruikte lens achterop.
+    /// Wisselt tussen de voorkant en de laatst gebruikte zoom achterop.
     func flip() async {
         if lens == .front {
-            await select(lenses.contains(backLens) ? backLens : .wide)
+            let zoom = backZoom
+            await select(Zoom.lens(for: zoom, among: backLenses, tele: teleFactor))
+            if lens != .front { applyZoom(zoom) }
         } else {
-            backLens = lens
+            backZoom = zoom
             await select(.front)
         }
+    }
+
+    // MARK: Zoom
+
+    private var backLenses: [Lens] { lenses.filter { $0 != .front } }
+
+    var zoomStops: [Double] { lens == .front ? [1, 2] : Zoom.stops(lenses: backLenses, tele: teleFactor) }
+
+    /// Tijdens het knijpen zoomt de huidige lens mee. Pas bij `ends` wisselt de lens zo nodig.
+    func setZoom(_ value: Double, ends: Bool) async {
+        guard status == .ready, !isCapturing, !isSwitching else { return }
+        let range = lens == .front ? 1...5 : Zoom.range(lenses: backLenses, tele: teleFactor)
+        let wanted = min(max(value, range.lowerBound), range.upperBound)
+        if ends, lens != .front {
+            let best = Zoom.lens(for: wanted, among: backLenses, tele: teleFactor)
+            if best != lens { await select(best) }
+        }
+        applyZoom(wanted)
+    }
+
+    private var lensFactor: Double {
+        switch lens {
+        case .ultraWide: 0.5
+        case .tele: teleFactor
+        case .wide, .front: 1
+        }
+    }
+
+    private func applyZoom(_ value: Double) {
+        zoom = value
+        engine.setZoom(max(value / lensFactor, 1))
     }
 
     func select(_ newLens: Lens) async {
@@ -141,11 +193,13 @@ final class CameraModel {
         #if targetEnvironment(simulator)
         lens = newLens
         manual = [:]
+        zoom = lensFactor
         #else
         do {
             capabilities = try await engine.select(newLens)
             lens = newLens
             manual = [:]
+            applyZoom(lensFactor)
             if capabilities.scales[control] == nil { control = .bias }
             status = .ready
         } catch {
@@ -269,67 +323,103 @@ final class CameraModel {
         countdown = nil
     }
 
+    /// Zoveel foto's mogen er tegelijk in de verwerking zitten.
+    private static let maxPending = 6
+
     private func capture() async {
-        guard !isCapturing else { return }
+        guard !isCapturing, pending < Self.maxPending else { return }
         isCapturing = true
-        defer {
-            isCapturing = false
-            progress = nil
-        }
-        let look = look, recipe = recipe, grain = usesRough ? EditRecipe.roughGrain : 0
-        let night = usesNight
+        captureID += 1
+        let id = captureID
+        let look = look, recipe = recipe, grain = usesRough ? EditRecipe.roughGrain : 0, night = usesNight
         if night || mode == .long {
             progress = "Houd stil"
-            await steadyGate.wait()
+            await attitude.waitUntilSteady()
         }
         shutterCount += 1
         do {
-            let photo = try await takePhoto(night: night)
-            guard let original = photo.processed else { throw CameraError.noPhotoData }
-            let (data, preview) = try await Task.detached(priority: .userInitiated) {
-                let data = try PhotoStore.render(original, recipe: recipe)
-                let preview = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
-                return (data, preview)
-            }.value
-            lastShot = EditorInput(data: original, look: look, grain: grain)
-            thumbnail = preview
-            try await PhotoStore.save(processed: data, raw: photo.raw)
+            let work = try await expose(night: night) { [weak self] in
+                Task { @MainActor in self?.finishExposure(id) }
+            }
+            finishExposure(id)
+            develop(work, look: look, recipe: recipe, grain: grain)
         } catch {
+            finishExposure(id)
             message = error.localizedDescription
         }
     }
 
-    private func combine(_ work: @escaping @Sendable () throws -> StableMerge.Output) async throws -> CapturedPhoto {
-        progress = "Samenvoegen"
-        return CapturedPhoto(processed: try await Task.detached(priority: .userInitiated, operation: work).value.data)
+    /// De sluiter is dicht: de volgende foto mag, ook als deze nog verwerkt wordt.
+    private func finishExposure(_ id: Int) {
+        guard id == captureID else { return }
+        isCapturing = false
+        progress = nil
+        exposed = 0
     }
 
-    private func takePhoto(night: Bool) async throws -> CapturedPhoto {
+    /// Verwerkt en bewaart foto's één voor één op de achtergrond.
+    private func develop(_ work: @escaping Development, look: Look, recipe: EditRecipe, grain: Double) {
+        let previous = darkroom
+        pending += 1
+        // Geeft de verwerking tijd als je de app meteen sluit.
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Foto bewaren")
+        darkroom = Task {
+            await previous?.value
+            defer {
+                pending -= 1
+                UIApplication.shared.endBackgroundTask(background)
+            }
+            do {
+                let (photo, original, data, preview) = try await Task.detached(priority: .userInitiated) {
+                    let photo = try work()
+                    guard let original = photo.processed else { throw CameraError.noPhotoData }
+                    let data = try PhotoStore.render(original, recipe: recipe)
+                    let preview = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 180, height: 180))
+                    return (photo, original, data, preview)
+                }.value
+                lastShot = EditorInput(data: original, look: look, grain: grain)
+                thumbnail = preview
+                try await PhotoStore.save(processed: data, raw: photo.raw)
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    private typealias Development = @Sendable () throws -> CapturedPhoto
+
+    /// Maakt de opname. Het rekenwerk komt terug als taak voor de verwerking.
+    private func expose(night: Bool, onExposed: @escaping () -> Void) async throws -> Development {
         #if targetEnvironment(simulator)
-        return CapturedPhoto(processed: DemoScene.data())
+        return { CapturedPhoto(processed: DemoScene.data()) }
         #else
         if mode == .long {
-            let shots = try await engine.captureLong(seconds: Double(longSeconds)) { left in
+            let total = Double(longSeconds)
+            let shots = try await engine.captureLong(seconds: total) { left in
                 Task { @MainActor [weak self] in
                     self?.progress = "Houd stil, \(Int(left.rounded(.up))) s"
+                    self?.exposed = 1 - left / total
                 }
             }
-            return try await combine { try StableMerge.longExposure(shots) }
+            return { CapturedPhoto(processed: try StableMerge.longExposure(shots).data) }
         }
         if night {
             let count = NightMode.shots(iso: reading.values[.iso] ?? 0, seconds: reading.values[.shutter] ?? 0)
             let shots = try await engine.captureBurst(count: count)
-            return try await combine { try StableMerge.merge(shots) }
+            return { CapturedPhoto(processed: try StableMerge.merge(shots).data) }
         }
         let rough = usesRough, keepsRAW = wantsRAW && capabilities.supportsRAW
-        let photo = try await engine.capture(raw: rough || keepsRAW, flash: wantsFlash && capabilities.supportsFlash)
-        guard rough else { return photo }
-        guard let raw = photo.raw, let processed = photo.processed else { throw CameraError.rawFailed }
-        progress = "Ontwikkelen"
-        let developed = try await Task.detached(priority: .userInitiated) {
-            try RawDevelop.develop(raw: raw, processed: processed)
-        }.value
-        return CapturedPhoto(processed: developed, raw: keepsRAW ? raw : nil)
+        let photo = try await engine.capture(raw: rough || keepsRAW, flash: wantsFlash && capabilities.supportsFlash,
+                                             onExposed: onExposed)
+        return {
+            guard let processed = photo.processed else { throw CameraError.noPhotoData }
+            guard rough else {
+                return CapturedPhoto(processed: try PhotoStore.cropped(processed, by: photo.crop), raw: photo.raw)
+            }
+            guard let raw = photo.raw else { throw CameraError.rawFailed }
+            return CapturedPhoto(processed: try RawDevelop.develop(raw: raw, processed: processed, crop: photo.crop),
+                                 raw: keepsRAW ? raw : nil)
+        }
         #endif
     }
 }

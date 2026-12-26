@@ -52,7 +52,7 @@ enum CameraControl: String, CaseIterable, Identifiable {
         case .focus:
             return "\(Int((value * 100).rounded()))%"
         case .whiteBalance:
-            return "\(Int((value / 50).rounded()) * 50) K"
+            return "\(Int((value / 50).rounded()) * 50)"
         }
     }
 }
@@ -67,8 +67,20 @@ extension CameraControl {
         }
     }
 
-    /// Gegraveerde waarden op het wiel.
-    func marks(on scale: ControlScale) -> [WheelMark] {
+    /// Schaal voor de draairing: 23 graden per stop.
+    func track(on scale: ControlScale) -> DialTrack {
+        let low = scale.range.lowerBound, high = scale.range.upperBound
+        let steps: Double = switch self {
+        case .bias: high - low
+        case .iso, .shutter: log2(high / low)
+        case .focus: 5
+        case .whiteBalance: (high - low) / 1000
+        }
+        return DialTrack(sweep: 23 * steps, marks: marks(on: scale), divisions: divisions, notch: 23 / Double(divisions))
+    }
+
+    /// Gegraveerde waarden op de schaal.
+    func marks(on scale: ControlScale) -> [DialMark] {
         let values: [Double] = switch self {
         case .bias: [-3, -2, -1, 0, 1, 2, 3]
         case .iso: [25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600]
@@ -77,7 +89,7 @@ extension CameraControl {
         case .whiteBalance: [3000, 4000, 5000, 6000, 7000, 8000, 9000]
         }
         return values.filter(scale.range.contains).map {
-            WheelMark(position: scale.position(of: $0), text: label(for: $0))
+            DialMark(position: scale.position(of: $0), text: label(for: $0))
         }
     }
 }

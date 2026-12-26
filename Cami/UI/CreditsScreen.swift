@@ -9,7 +9,7 @@ struct CreditsScreen: View {
             HStack {
                 Text("Bronnen").font(.title2.weight(.semibold))
                 Spacer()
-                Button("Klaar") { dismiss() }.buttonStyle(FlatStyle(isOn: true))
+                Button("Klaar") { dismiss() }.buttonStyle(KeyStyle(isOn: true, width: nil))
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
@@ -21,17 +21,18 @@ struct CreditsScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("De LUT's zijn ongewijzigd en hebben in Cami een eigen naam. Korrel is door Cami toegevoegd.")
                         Link("Licentie: CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
-                            .foregroundStyle(Color.accent)
+                            .foregroundStyle(Color.signal)
                             .underline()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .tint(.accent)
+        .tint(.signal)
         .padding(20)
-        .foregroundStyle(Color.ink)
-        .background(BodyBackground())
+        .foregroundStyle(Color.ivory)
+        .background(Color.deck.ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
     }
 
@@ -40,7 +41,7 @@ struct CreditsScreen: View {
             Text(looks).font(.headline)
             Text(credit)
             Link("Bronbestanden op GitHub", destination: URL(string: address)!)
-                .foregroundStyle(Color.accent)
+                .foregroundStyle(Color.signal)
                 .underline()
         }
     }

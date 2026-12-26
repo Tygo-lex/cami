@@ -2,7 +2,7 @@ import SwiftUI
 
 struct EditorScreen: View {
     enum Tab: String, CaseIterable, Identifiable {
-        case style = "Stijl", adjust = "Aanpassen", crop = "Uitsnede"
+        case style = "Stijl", adjust = "Beeld", crop = "Kader"
         var id: String { rawValue }
     }
 
@@ -10,6 +10,8 @@ struct EditorScreen: View {
     @State private var model: EditorModel
     @State private var tab: Tab
     @State private var adjustment = Adjustment.exposure
+    @State private var turnsStrength = false
+    @State private var showsStyles = false
     @State private var showsOriginal = false
     @State private var dragStart: CGPoint?
     @State private var asksToDiscard = false
@@ -22,18 +24,24 @@ struct EditorScreen: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
-            topBar
-            picture.frame(maxWidth: .infinity, maxHeight: .infinity)
-            panel.frame(height: 136, alignment: .bottom)
-            tabs
+        GeometryReader { proxy in
+            let layout = DeckLayout(size: CGSize(width: proxy.size.width, height: proxy.size.height - 48))
+            VStack(spacing: 0) {
+                topBar.frame(height: 48)
+                picture.frame(maxWidth: .infinity, maxHeight: .infinity)
+                choices.frame(height: DeckLayout.row).padding(.top, DeckLayout.gap)
+                deck(layout.dial)
+            }
         }
-        .padding(.bottom, 8)
-        .foregroundStyle(Color.ink)
-        .background(BodyBackground())
+        .foregroundStyle(Color.ivory)
+        .background(Color.deck.ignoresSafeArea())
+        .preferredColorScheme(.dark)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .task { await model.load() }
         .interactiveDismissDisabled()
+        .sheet(isPresented: $showsStyles) {
+            StylesScreen(library: library, selection: $model.recipe.look, frames: model.frames)
+        }
         .confirmationDialog("Bewerking weggooien?", isPresented: $asksToDiscard, titleVisibility: .visible) {
             Button("Weggooien", role: .destructive) { dismiss() }
             Button("Verder bewerken", role: .cancel) {}
@@ -43,21 +51,18 @@ struct EditorScreen: View {
 
     private var topBar: some View {
         HStack(spacing: 8) {
-            Button("Sluiten") { if model.isChanged { asksToDiscard = true } else { dismiss() } }
-                .buttonStyle(FlatStyle())
+            Button("Sluit") { if model.isChanged { asksToDiscard = true } else { dismiss() } }
+                .buttonStyle(KeyStyle(width: nil))
             Spacer()
-            Button("Herstel") { model.reset() }
-                .buttonStyle(FlatStyle())
-                .disabled(!model.isChanged)
             Button {
                 Task { if await model.save() { dismiss() } }
             } label: {
-                if model.isSaving { ProgressView().tint(.bodyLow) } else { Text("Bewaar kopie") }
+                if model.isSaving { ProgressView().tint(.deck) } else { Text("Bewaar kopie") }
             }
-            .buttonStyle(FlatStyle(isOn: true))
+            .buttonStyle(KeyStyle(isOn: true, width: nil))
             .disabled(model.size == nil || model.isSaving)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 12)
     }
 
     // MARK: Foto
@@ -72,13 +77,12 @@ struct EditorScreen: View {
                     .gesture(pictureDrag(size: size, scale: crop.width / max(proxy.size.width, 1)))
             }
             .aspectRatio(crop.width / crop.height, contentMode: .fit)
-            .overlay { Rectangle().stroke(Color.black, lineWidth: 2) }
-            .padding(.horizontal, 12)
+            .clipShape(.rect(cornerRadius: 10, style: .continuous))
             .accessibilityElement()
             .accessibilityLabel("Foto")
             .accessibilityHint(tab == .crop ? "Sleep om de uitsnede te verschuiven" : "Houd vast om het origineel te zien")
         } else if model.message == nil {
-            ProgressView().tint(.ink)
+            ProgressView().tint(.ivory)
         }
     }
 
@@ -105,82 +109,162 @@ struct EditorScreen: View {
             }
     }
 
-    // MARK: Bediening
+    // MARK: Keuzes
 
-    @ViewBuilder private var panel: some View {
+    @ViewBuilder private var choices: some View {
         switch tab {
         case .style:
-            VStack(spacing: 8) {
-                LookStrip(library: library, selection: $model.recipe.look, message: $model.message,
-                          frames: model.frames, isLive: false)
-                    .id(model.size == nil)
-                wheel("Sterkte", ControlScale(range: 0...100), value: model.recipe.strength * 100) {
-                    model.recipe.strength = $0 / 100
+            HStack {
+                Readout(title: "Stijl", value: model.recipe.look.name, isSelected: !turnsStrength) {
+                    if turnsStrength { turnsStrength = false } else { showsStyles = true }
                 }
-                .disabled(model.recipe.look == .pure)
-                .opacity(model.recipe.look == .pure ? 0.4 : 1)
+                Readout(title: "Sterkte", value: "\(Int((model.recipe.strength * 100).rounded()))%", isSelected: turnsStrength,
+                        isManual: model.recipe.strength < 1) { turnsStrength = true }
+                    .disabled(model.recipe.look == .pure)
             }
+            .padding(.horizontal, 64)
         case .adjust:
-            VStack(spacing: 8) {
+            ScrollViewReader { scroll in
                 ScrollView(.horizontal) {
-                    HStack(spacing: 4) {
+                    HStack(spacing: 0) {
                         ForEach(Adjustment.allCases) { item in
                             let value = model.recipe.values[item] ?? 0
                             Readout(title: item.title, value: Self.text(value), isSelected: item == adjustment,
-                                    isManual: value.rounded() != 0) { adjustment = item }
-                                .frame(minWidth: 68)
+                                    isManual: value.rounded() != 0) {
+                                adjustment = item
+                                withAnimation { scroll.scrollTo(item, anchor: .center) }
+                            }
+                            .frame(width: 78)
+                            .id(item)
                         }
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 8)
                 }
                 .scrollIndicators(.hidden)
-                wheel(adjustment.title, adjustment.scale, value: model.recipe.values[adjustment] ?? 0) {
-                    // Bij nul even vasthouden, zodat je makkelijk terugkeert.
-                    model.recipe.values[adjustment] = abs($0) < 1 ? 0 : $0
-                }
-                .id(adjustment)
             }
         case .crop:
-            VStack(spacing: 8) {
-                HStack(spacing: 4) {
-                    ForEach(CropRatio.allCases) { ratio in
-                        Button(ratio.title) {
-                            model.recipe.framing.ratio = ratio
-                            model.recipe.framing.offset = .zero
-                        }
-                        .buttonStyle(ChoiceStyle(isOn: ratio == model.recipe.framing.ratio))
-                        .accessibilityAddTraits(ratio == model.recipe.framing.ratio ? .isSelected : [])
-                    }
-                    Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                ForEach(CropRatio.allCases) { ratio in
+                    let isOn = ratio == model.recipe.framing.ratio
                     Button {
-                        model.recipe.framing.quarterTurns = (model.recipe.framing.quarterTurns + 1) % 4
+                        model.recipe.framing.ratio = ratio
                         model.recipe.framing.offset = .zero
                     } label: {
-                        Image(systemName: "rotate.right")
+                        Text(ratio.title).font(.system(size: 15, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(isOn ? Color.white : .dim)
+                            .frame(maxWidth: .infinity, minHeight: 44).contentShape(.rect)
                     }
-                    .buttonStyle(FlatStyle(padding: 8))
-                    .accessibilityLabel("Kwartslag draaien")
-                }
-                .padding(.horizontal, 16)
-                let scale = ControlScale(range: -15...15)
-                ThumbWheel(label: "Kantelen", valueText: Self.degrees(model.recipe.framing.angle),
-                           position: scale.position(of: model.recipe.framing.angle),
-                           marks: stride(from: -15.0, through: 15, by: 3).map {
-                               WheelMark(position: scale.position(of: $0), text: "\(Int($0))°")
-                           }, isActive: model.recipe.framing.angle != 0) {
-                    let value = scale.value(at: $0)
-                    model.recipe.framing.angle = abs(value) < 0.15 ? 0 : value
+                    .buttonStyle(PressStyle())
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
                 }
             }
+            .padding(.horizontal, 8)
         }
     }
 
-    private func wheel(_ title: String, _ scale: ControlScale, value: Double,
-                       onChange: @escaping (Double) -> Void) -> some View {
-        ThumbWheel(label: title, valueText: Self.text(value), position: scale.position(of: value),
-                   marks: stride(from: scale.range.lowerBound, through: scale.range.upperBound, by: 10).map {
-                       WheelMark(position: scale.position(of: $0), text: Self.text($0))
-                   }, divisions: 5, isActive: value.rounded() != 0) { onChange(scale.value(at: $0)) }
+    // MARK: Behuizing
+
+    private func deck(_ diameter: CGFloat) -> some View {
+        dial(diameter)
+            .overlay(alignment: .leading) {
+                VStack(spacing: 6) {
+                    ForEach(Tab.allCases) { item in
+                        Button(item.rawValue) { tab = item }
+                            .buttonStyle(KeyStyle(isOn: item == tab))
+                            .accessibilityAddTraits(item == tab ? .isSelected : [])
+                    }
+                }
+                .padding(.top, 34).padding(.leading, 18)
+            }
+            .overlay(alignment: .trailing) {
+                VStack {
+                    if tab == .crop {
+                        Button {
+                            model.recipe.framing.quarterTurns = (model.recipe.framing.quarterTurns + 1) % 4
+                            model.recipe.framing.offset = .zero
+                        } label: { Image(systemName: "rotate.right") }
+                            .buttonStyle(KeyStyle())
+                            .accessibilityLabel("Kwartslag draaien")
+                    }
+                    Spacer()
+                    Button("Herstel") { model.reset() }
+                        .buttonStyle(KeyStyle())
+                        .disabled(!model.isChanged)
+                }
+                .padding(.top, 34).padding(.trailing, 18)
+            }
+    }
+
+    /// Wat de ring nu verdraait.
+    private struct Turning {
+        var track: DialTrack
+        var position: Double
+        var title: String
+        var text: String
+        var isManual = false
+        var set: (Double) -> Void
+        var reset: () -> Void
+    }
+
+    private var turning: Turning {
+        switch tab {
+        case .style where !turnsStrength || model.recipe.look == .pure:
+            let looks = library.looks, last = Double(max(looks.count - 1, 1))
+            return Turning(track: .choices(looks.map(\.name)),
+                           position: Double(looks.firstIndex(of: model.recipe.look) ?? 0) / last,
+                           title: "Stijl", text: model.recipe.look.name,
+                           set: { model.recipe.look = looks[Int(($0 * last).rounded())] },
+                           reset: { showsStyles = true })
+        case .style:
+            let scale = ControlScale(range: 0...100), value = model.recipe.strength * 100
+            return Turning(track: Self.track(on: scale), position: scale.position(of: value), title: "Sterkte",
+                           text: "\(Int(value.rounded()))%", isManual: value < 100,
+                           set: { model.recipe.strength = scale.value(at: $0) / 100 },
+                           reset: { model.recipe.strength = 1 })
+        case .adjust:
+            let item = adjustment, value = model.recipe.values[item] ?? 0
+            return Turning(track: Self.track(on: item.scale), position: item.scale.position(of: value), title: item.title,
+                           text: Self.text(value), isManual: value.rounded() != 0,
+                           // Bij nul even vasthouden, zodat je makkelijk terugkeert.
+                           set: { let new = item.scale.value(at: $0); model.recipe.values[item] = abs(new) < 1.5 ? 0 : new },
+                           reset: { model.recipe.values[item] = 0 })
+        case .crop:
+            let scale = ControlScale(range: -15...15), value = model.recipe.framing.angle
+            let marks = stride(from: -15.0, through: 15, by: 3).map { DialMark(position: scale.position(of: $0), text: "\(Int($0))°") }
+            return Turning(track: DialTrack(sweep: 230, marks: marks, divisions: 3, notch: 23.0 / 3),
+                           position: scale.position(of: value), title: "Kantelen", text: Self.degrees(value), isManual: value != 0,
+                           set: { let new = scale.value(at: $0); model.recipe.framing.angle = abs(new) < 0.2 ? 0 : new },
+                           reset: { model.recipe.framing.angle = 0 })
+        }
+    }
+
+    private func dial(_ diameter: CGFloat) -> some View {
+        let turning = turning
+        return Dial(track: turning.track, position: turning.position, label: turning.title, valueText: turning.text,
+                    diameter: diameter, isCup: true, onTurn: turning.set) {
+            Button(action: turning.reset) {
+                VStack(spacing: 1) {
+                    Text(turning.text).font(.system(size: 23, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(turning.isManual ? Color.signal : .ivory)
+                    Text(turning.title).font(.system(size: 11, weight: .medium)).foregroundStyle(Color.dim)
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(10)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(.circle)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint(tab == .style && !turnsStrength ? "Opent alle stijlen" : "Zet terug op de beginwaarde")
+        }
+    }
+
+    /// 1,4 graden draaien per punt, met een klik om de vijf.
+    private static func track(on scale: ControlScale) -> DialTrack {
+        let low = scale.range.lowerBound, high = scale.range.upperBound
+        return DialTrack(sweep: (high - low) * 1.4, marks: stride(from: low, through: high, by: 20).map {
+            DialMark(position: scale.position(of: $0), text: text($0))
+        }, divisions: 4, notch: 7)
     }
 
     private static func text(_ value: Double) -> String {
@@ -190,10 +274,5 @@ struct EditorScreen: View {
 
     private static func degrees(_ value: Double) -> String {
         String(format: "%.1f°", value).replacingOccurrences(of: ".", with: ",")
-    }
-
-    private var tabs: some View {
-        SlideSwitch(options: Tab.allCases, selection: $tab, title: \.rawValue)
-            .padding(.horizontal, 48)
     }
 }
