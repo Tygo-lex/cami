@@ -110,6 +110,7 @@ struct CameraScreen: View {
             option("Raster", isOn: model.showsGrid) { model.showsGrid.toggle() } label: {
                 Image(systemName: "grid")
             }
+            option("Stabiel", isOn: model.wantsStable) { model.wantsStable.toggle() } label: { Text("Stabiel") }
             Spacer(minLength: 0)
             if model.capabilities.supportsRAW {
                 option("RAW", isOn: model.wantsRAW) { model.wantsRAW.toggle() } label: { Text("RAW") }
@@ -160,8 +161,16 @@ struct CameraScreen: View {
                                 .allowsHitTesting(false)
                         }
                         Color.black
-                            .opacity(model.isCapturing ? 0.5 : 0)
+                            .opacity(model.isCapturing && model.progress == nil ? 0.5 : 0)
                             .allowsHitTesting(false)
+                        if let progress = model.progress {
+                            Text(progress)
+                                .font(.headline)
+                                .padding(.horizontal, 16)
+                                .frame(height: 44)
+                                .background(Color.bottle.opacity(0.85), in: .rect(cornerRadius: 8))
+                                .allowsHitTesting(false)
+                        }
                         statusView
                     }
                 }

@@ -18,6 +18,8 @@ final class CameraModel {
     private(set) var manual: [CameraControl: Double] = [:]
     private(set) var countdown: Int?
     private(set) var isCapturing = false
+    /// Tekst in de zoeker tijdens een stabiele opname.
+    private(set) var progress: String?
     private(set) var shutterCount = 0
     private(set) var thumbnail: UIImage?
     /// Laatste opname zonder stijl, voor de editor.
@@ -28,11 +30,21 @@ final class CameraModel {
     var control = CameraControl.bias
     var timerSeconds = 0
     var showsGrid = true
-    var wantsRAW = false
-    var wantsFlash = false
+    var wantsRAW = false { didSet { if wantsRAW { wantsStable = false } } }
+    var wantsFlash = false { didSet { if wantsFlash { wantsStable = false } } }
+    /// Meerdere korte opnames samenvoegen. Gaat niet samen met RAW en flits.
+    var wantsStable = false {
+        didSet {
+            if wantsStable {
+                wantsRAW = false
+                wantsFlash = false
+            }
+        }
+    }
 
     let library = LookLibrary()
     @ObservationIgnored let frames = FrameStore()
+    @ObservationIgnored private let steadyGate = SteadyGate()
     @ObservationIgnored private let engine = CameraEngine()
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var isPrepared = false
@@ -200,9 +212,16 @@ final class CameraModel {
     private func capture() async {
         guard !isCapturing else { return }
         isCapturing = true
-        defer { isCapturing = false }
-        shutterCount += 1
+        defer {
+            isCapturing = false
+            progress = nil
+        }
         let look = look
+        if wantsStable {
+            progress = "Houd stil"
+            await steadyGate.wait()
+        }
+        shutterCount += 1
         do {
             let photo = try await takePhoto()
             guard let original = photo.processed else { throw CameraError.noPhotoData }
@@ -221,9 +240,15 @@ final class CameraModel {
 
     private func takePhoto() async throws -> CapturedPhoto {
         #if targetEnvironment(simulator)
-        CapturedPhoto(processed: DemoScene.data())
+        return CapturedPhoto(processed: DemoScene.data())
         #else
-        try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,
+        if wantsStable {
+            let shots = try await engine.captureBurst(count: 4, shortens: !isManual(.iso))
+            progress = "Samenvoegen"
+            let merged = try await Task.detached(priority: .userInitiated) { try StableMerge.merge(shots) }.value
+            return CapturedPhoto(processed: merged.data)
+        }
+        return try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,
                                  flash: wantsFlash && capabilities.supportsFlash)
         #endif
     }

@@ -264,7 +264,42 @@ final class CameraEngine: NSObject, @unchecked Sendable {
 
     // MARK: Foto
 
-    func capture(raw: Bool, flash: Bool) async throws -> CapturedPhoto {
+    /// Reeks korte opnames voor de stabiele stand. Samen vangen ze evenveel licht als één gewone.
+    func captureBurst(count: Int, shortens: Bool) async throws -> [Data] {
+        let shortened = shortens ? await shortenExposure(by: Double(count)) : false
+        defer { if shortened { setAuto(.iso) } }
+        var shots: [Data] = []
+        for _ in 0..<count {
+            if let data = try await capture(raw: false, flash: false, fast: true).processed { shots.append(data) }
+        }
+        return shots
+    }
+
+    /// Kortere sluitertijd met hogere ISO. Onder 1/250 heeft dat geen zin meer.
+    private func shortenExposure(by wanted: Double) async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                guard let device = self.device, device.isExposureModeSupported(.custom) else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                let format = device.activeFormat, seconds = device.exposureDuration.seconds
+                let factor = min(wanted, seconds * 250, Double(format.maxISO / device.iso))
+                guard factor > 1.1, (try? device.lockForConfiguration()) != nil else {
+                    continuation.resume(returning: false)
+                    return
+                }
+                let duration = CMTimeClampToRange(CMTime(seconds: seconds / factor, preferredTimescale: 1_000_000_000),
+                                                  range: CMTimeRange(start: format.minExposureDuration,
+                                                                     end: format.maxExposureDuration))
+                let iso = min(max(device.iso * Float(factor), format.minISO), format.maxISO)
+                device.setExposureModeCustom(duration: duration, iso: iso) { _ in continuation.resume(returning: true) }
+                device.unlockForConfiguration()
+            }
+        }
+    }
+
+    func capture(raw: Bool, flash: Bool, fast: Bool = false) async throws -> CapturedPhoto {
         try await withCheckedThrowingContinuation { continuation in
             queue.async {
                 guard self.session.isRunning,
@@ -286,6 +321,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
                     settings.photoQualityPrioritization = .speed
                 } else {
                     settings = AVCapturePhotoSettings(format: format)
+                    if fast { settings.photoQualityPrioritization = .speed }
                 }
                 if flash, self.photoOutput.supportedFlashModes.contains(.on) { settings.flashMode = .on }
 

@@ -121,6 +121,51 @@ final class CamiTests: XCTestCase {
         XCTAssertEqual(turned.extent, CGRect(x: 0, y: 0, width: 80, height: 60))
     }
 
+    func testStableMergeAlignsAndReducesNoise() {
+        let rect = CGRect(x: 0, y: 0, width: 900, height: 1200)
+        // Vaste willekeurige vlakken geven genoeg herkenningspunten.
+        var seed: UInt64 = 7
+        func next(_ limit: Double) -> Double {
+            seed = seed &* 6364136223846793005 &+ 1442695040888963407
+            return Double(seed >> 33) / Double(1 << 31) * limit
+        }
+        var scene = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5))
+        for _ in 0..<120 {
+            scene = CIImage(color: CIColor(red: next(1), green: next(1), blue: next(1)))
+                .cropped(to: CGRect(x: next(1000) - 80, y: next(1300) - 80, width: 20 + next(120), height: 20 + next(120)))
+                .composited(over: scene)
+        }
+        let flat = CIImage(cgImage: CIContext().createCGImage(scene, from: rect.insetBy(dx: -60, dy: -60))!)
+            .transformed(by: .init(translationX: -60, y: -60))
+
+        func shot(_ dx: Double, _ dy: Double, _ degrees: Double, noise: Double) -> CIImage {
+            let grain = CIFilter(name: "CIRandomGenerator")!.outputImage!
+                .transformed(by: .init(translationX: -next(300).rounded(), y: -next(300).rounded()))
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: noise, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: noise, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: noise, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),
+                    "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1),
+                ])
+            let moved = flat.transformed(by: CGAffineTransform(rotationAngle: degrees * .pi / 180).translatedBy(x: dx, y: dy))
+            let image = moved.applyingFilter("CIAdditionCompositing", parameters: ["inputBackgroundImage": grain])
+            return CIImage(cgImage: CIContext().createCGImage(image, from: rect)!)
+        }
+        let moves = [(0.0, 0.0, 0.0), (9, -6, 0.3), (-12, 5, -0.4), (4, 11, 0.2)]
+        let shots = moves.map { shot($0.0, $0.1, $0.2, noise: 0.12) }
+        let merged = StableMerge.merge(shots)
+        XCTAssertEqual(merged.used, 4)
+        XCTAssertEqual(merged.image.extent, rect)
+
+        let move = moves[merged.reference]
+        let clean = shot(move.0, move.1, move.2, noise: 0)
+        // De ruis is alleen positief, dus vergelijk met een schone opname plus de gemiddelde ruis.
+        let mean = CIImage(color: CIColor(red: 0.06, green: 0.06, blue: 0.06, colorSpace: CGColorSpace(name: CGColorSpace.linearSRGB)!)!)
+        let target = clean.applyingFilter("CIAdditionCompositing", parameters: ["inputBackgroundImage": mean]).cropped(to: rect)
+        let single = StableMerge.difference(target, shots[merged.reference])
+        let combined = StableMerge.difference(target, merged.image)
+        XCTAssertLessThan(combined, single * 0.8, "enkel \(single), samengevoegd \(combined)")
+    }
+
     func testRenderKeepsUprightSizeAndMetadata() throws {
         let source = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 80, height: 60)).settingProperties([
             kCGImagePropertyOrientation as String: 6,

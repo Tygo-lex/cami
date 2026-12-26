@@ -61,6 +61,11 @@ enum PhotoStore {
         guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
             throw CameraError.noPhotoData
         }
+        return try encode(recipe.apply(to: source), like: source, quality: 0.92)
+    }
+
+    /// Schrijft HEIC met de opnamegegevens en kleurruimte van `source`.
+    static func encode(_ image: CIImage, like source: CIImage, quality: Double) throws -> Data {
         var properties = source.properties
         properties[kCGImagePropertyOrientation as String] = 1
         if var tiff = properties[kCGImagePropertyTIFFDictionary as String] as? [String: Any] {
@@ -73,11 +78,11 @@ enum PhotoStore {
             exif[kCGImagePropertyExifPixelYDimension as String] = nil
             properties[kCGImagePropertyExifDictionary as String] = exif
         }
-        let image = recipe.apply(to: source).settingProperties(properties)
+        let image = image.settingProperties(properties)
         let space = source.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3)!
-        let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        let qualityKey = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         guard let output = context.heifRepresentation(of: image, format: .RGBA8, colorSpace: space,
-                                                      options: [quality: 0.92]) else {
+                                                      options: [qualityKey: quality]) else {
             throw CameraError.noPhotoData
         }
         return output
