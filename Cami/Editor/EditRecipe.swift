@@ -203,7 +203,8 @@ struct EditRecipe: Equatable {
     private static func grain(_ image: CIImage, _ extent: CGRect, _ scale: Double, _ amount: Double) -> CIImage {
         guard amount > 0, let noise = CIFilter.randomGenerator().outputImage else { return image }
         let gray = CIFilter.colorMatrix()
-        gray.inputImage = noise.transformed(by: .init(scaleX: scale, y: scale))
+        // De ruisgenerator vult ook alfa willekeurig. Zonder dekkend beeld geeft dat witte spikkels.
+        gray.inputImage = noise.transformed(by: .init(scaleX: scale, y: scale)).settingAlphaOne(in: extent)
         let weight = CIVector(x: amount, y: 0, z: 0, w: 0), base = 0.5 - amount / 2
         gray.rVector = weight
         gray.gVector = weight

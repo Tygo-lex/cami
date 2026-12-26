@@ -163,7 +163,7 @@ struct EditorScreen: View {
                 let scale = ControlScale(range: -15...15)
                 ThumbWheel(label: "Kantelen", valueText: Self.degrees(model.recipe.framing.angle),
                            position: scale.position(of: model.recipe.framing.angle),
-                           marks: stride(from: -15.0, through: 15, by: 5).map {
+                           marks: stride(from: -15.0, through: 15, by: 3).map {
                                WheelMark(position: scale.position(of: $0), text: "\(Int($0))°")
                            }, isActive: model.recipe.framing.angle != 0) {
                     let value = scale.value(at: $0)
@@ -177,7 +177,7 @@ struct EditorScreen: View {
     private func wheel(_ title: String, _ scale: ControlScale, value: Double,
                        onChange: @escaping (Double) -> Void) -> some View {
         ThumbWheel(label: title, valueText: Self.text(value), position: scale.position(of: value),
-                   marks: stride(from: scale.range.lowerBound, through: scale.range.upperBound, by: 25).map {
+                   marks: stride(from: scale.range.lowerBound, through: scale.range.upperBound, by: 10).map {
                        WheelMark(position: scale.position(of: $0), text: Self.text($0))
                    }, isActive: value.rounded() != 0) { onChange(scale.value(at: $0)) }
             .padding(.horizontal, 16)

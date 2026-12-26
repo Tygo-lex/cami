@@ -142,14 +142,11 @@ enum StableMerge {
     /// Waar een opname sterk afwijkt, bewoog er iets. Daar blijft de basis staan.
     private static func withoutGhosts(_ image: CIImage, _ reference: CIImage) -> CIImage {
         let difference = CIFilter.differenceBlendMode()
-        difference.inputImage = image
-        difference.backgroundImage = reference
-        // Vervagen dempt ruis, zodat alleen echte beweging overblijft.
-        let blur = CIFilter.gaussianBlur()
-        blur.inputImage = difference.outputImage?.clampedToExtent()
-        blur.radius = Float(max(1, min(reference.extent.width, reference.extent.height) / 1000))
+        // Eerst elk beeld vervagen, dan pas vergelijken: zo valt ruis weg en blijft alleen echte beweging over.
+        difference.inputImage = softened(image)
+        difference.backgroundImage = softened(reference)
         let gain = CIFilter.colorMatrix()
-        gain.inputImage = blur.outputImage
+        gain.inputImage = difference.outputImage
         let weight = CIVector(x: 6, y: 6, z: 6, w: 0)
         gain.rVector = weight
         gain.gVector = weight
@@ -163,6 +160,13 @@ enum StableMerge {
         blend.backgroundImage = image
         blend.maskImage = clamp.outputImage?.cropped(to: reference.extent)
         return blend.outputImage ?? reference
+    }
+
+    private static func softened(_ image: CIImage) -> CIImage {
+        let blur = CIFilter.gaussianBlur()
+        blur.inputImage = image.clampedToExtent()
+        blur.radius = Float(max(4, min(image.extent.width, image.extent.height) / 250))
+        return blur.outputImage?.cropped(to: image.extent) ?? image
     }
 
     // MARK: Meten

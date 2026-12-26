@@ -151,6 +151,7 @@ final class CamiTests: XCTestCase {
         let move = moves[index]
         let grain = CIFilter(name: "CIRandomGenerator")!.outputImage!
             .transformed(by: .init(translationX: -Double(index * 97), y: -Double(index * 61)))
+            .settingAlphaOne(in: photo)
             .applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: noise, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: noise, z: 0, w: 0),
                 "inputBVector": CIVector(x: 0, y: 0, z: noise, w: 0), "inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0),

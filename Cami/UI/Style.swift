@@ -12,9 +12,15 @@ extension Color {
 
 /// Vlakke bediening die je voelt in plaats van ziet: klik en trilling bij het indrukken.
 struct PressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { PressBody(configuration: configuration) }
+}
+
+/// Eigen view, zodat de aan/uit-stand ook doorkomt als een andere stijl hierop voortbouwt.
+private struct PressBody: View {
+    let configuration: ButtonStyleConfiguration
     @Environment(\.isEnabled) private var isEnabled
 
-    func makeBody(configuration: Configuration) -> some View {
+    var body: some View {
         configuration.label
             .opacity(!isEnabled ? 0.4 : (configuration.isPressed ? 0.6 : 1))
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
