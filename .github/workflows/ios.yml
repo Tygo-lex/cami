@@ -54,7 +54,7 @@ jobs:
         run: |
           set -o pipefail
           xcrun simctl privacy "$UDID" grant photos-add nl.websignaal.cami
-          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/schermen/bediening.mp4 &
+          xcrun simctl io "$UDID" recordVideo --codec hevc --force build/schermen/bediening.mp4 &
           FILM=$!
           CODE=0
           xcodebuild test -project Cami.xcodeproj -scheme Cami \

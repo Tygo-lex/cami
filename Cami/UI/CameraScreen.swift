@@ -42,8 +42,13 @@ struct CameraScreen: View {
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .onChange(of: model.shutterCount) {
             Tactile.shared.shutter()
-            blink = 1
-            withAnimation(.easeOut(duration: 0.22)) { blink = 0 }
+        }
+        .task(id: model.shutterCount) {
+            // Kort en halfdoorzichtig: het onderwerp blijft altijd in beeld.
+            guard model.shutterCount > 0 else { return }
+            blink = 0.55
+            try? await Task.sleep(for: .milliseconds(70))
+            blink = 0
         }
         .onChange(of: model.sceneChanges) {
             aim = nil
