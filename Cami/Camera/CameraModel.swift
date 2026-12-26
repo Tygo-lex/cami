@@ -49,6 +49,8 @@ final class CameraModel {
     var mode = ShootingMode.photo
     /// RAW en flits werken per losse opname en gelden dus alleen in de stand Foto.
     var wantsRAW = false
+    /// Ruw: eigen ontwikkeling zonder ruisonderdrukking.
+    var wantsRough = false
     var wantsFlash = false
     /// Duur van de lange belichting in seconden.
     var longSeconds = 4
@@ -161,8 +163,11 @@ final class CameraModel {
     /// Donker genoeg, en geen instelling die om één losse opname vraagt.
     var offersNight: Bool {
         mode == .photo && isDark && !isManual(.iso) && !(wantsFlash && capabilities.supportsFlash)
-            && !(wantsRAW && capabilities.supportsRAW)
+            && !(wantsRAW && capabilities.supportsRAW) && !usesRough
     }
+
+    var offersRough: Bool { mode == .photo && capabilities.supportsRAW }
+    var usesRough: Bool { offersRough && wantsRough }
 
     private var usesNight: Bool { offersNight && allowsNight }
 
@@ -266,7 +271,7 @@ final class CameraModel {
             isCapturing = false
             progress = nil
         }
-        let look = look
+        let look = usesRough ? look.withoutGrain : look
         let night = usesNight
         if night || mode == .long {
             progress = "Houd stil"
@@ -311,8 +316,15 @@ final class CameraModel {
             let shots = try await engine.captureBurst(count: count)
             return try await combine { try StableMerge.merge(shots) }
         }
-        return try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,
-                                 flash: wantsFlash && capabilities.supportsFlash)
+        let rough = usesRough, keepsRAW = wantsRAW && capabilities.supportsRAW
+        let photo = try await engine.capture(raw: rough || keepsRAW, flash: wantsFlash && capabilities.supportsFlash)
+        guard rough else { return photo }
+        guard let raw = photo.raw, let processed = photo.processed else { throw CameraError.rawFailed }
+        progress = "Ontwikkelen"
+        let developed = try await Task.detached(priority: .userInitiated) {
+            try RawDevelop.develop(raw: raw, processed: processed)
+        }.value
+        return CapturedPhoto(processed: developed, raw: keepsRAW ? raw : nil)
         #endif
     }
 }

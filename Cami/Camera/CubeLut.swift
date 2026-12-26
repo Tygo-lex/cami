@@ -83,6 +83,17 @@ struct CubeLut {
         }
     }
 
+    /// Dezelfde kromme voor elk kanaal.
+    init(size: Int, curve: (Double) -> Double) {
+        let axis = (0..<size).map { Float(curve(Double($0) / Double(size - 1))) }
+        var rgb = [Float]()
+        rgb.reserveCapacity(size * size * size * 3)
+        for b in axis { for g in axis { for r in axis { rgb.append(r); rgb.append(g); rgb.append(b) } } }
+        title = nil
+        self.size = size
+        data = Self.pack(rgb)
+    }
+
     private static func triple(_ text: String) throws -> [Float] {
         let result: [Float]? = text.withCString { start in
             var cursor = UnsafePointer(start)

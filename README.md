@@ -12,6 +12,7 @@ Native camera-app voor iPhone (iOS 17 en hoger), gebouwd met SwiftUI, AVFoundati
 - Lange belichting van 2, 4 of 8 seconden uit de hand: water vervaagt, de rest blijft scherp
 - Lichte en donkere behuizing, volgt de weergave van je iPhone
 - Foto's maken met de volumeknoppen of Camera Control (iOS 18 en hoger)
+- Ruw: eigen ontwikkeling van de sensordata, zonder ruisonderdrukking of verscherping
 - Flits, timer, raster, lenskeuze en tikken om scherp te stellen
 
 ## Lokaal bouwen
@@ -32,3 +33,5 @@ De IPA is niet ondertekend en moet nog ondertekend worden voordat een iPhone hem
 ## Kleurstijlen
 
 De meegeleverde LUT's in `Cami/Luts` komen uit `Tools/make_luts.py`. Pas daar een stijl aan en draai het script opnieuw.
+
+Linnen, Zomer, Lente, Neon, Dia en Krant komen van GlassMeter (CC BY 4.0). Zie `THIRD_PARTY.md`.

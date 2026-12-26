@@ -37,7 +37,11 @@ targets:
   CamiTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [CamiTests]
+    sources:
+      - path: CamiTests
+        excludes: [ruis.dng]
+      - path: CamiTests/ruis.dng
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: nl.websignaal.cami.tests

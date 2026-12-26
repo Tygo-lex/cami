@@ -69,12 +69,51 @@ final class CamiTests: XCTestCase {
 
     func testBuiltInLooks() throws {
         let looks = Look.builtIn()
-        XCTAssertEqual(looks.map(\.id), ["klei", "polder", "mist", "kermis", "grafiet"])
+        XCTAssertEqual(looks.map(\.id), ["klei", "polder", "mist", "kermis", "grafiet",
+                                          "linnen", "zomer", "lente", "neon", "dia", "krant"])
         for look in looks {
             XCTAssertEqual(EditRecipe(look: look).apply(to: orange).extent, orange.extent, look.name)
         }
-        let pixel = color(of: try XCTUnwrap(looks.last?.lut).apply(to: orange))
+        let pixel = color(of: try XCTUnwrap(looks.first { $0.id == "grafiet" }?.lut).apply(to: orange))
         XCTAssertLessThanOrEqual(Int(pixel.max()!) - Int(pixel.min()!), 2)
+    }
+
+    // MARK: Ruw
+
+    func testFilmCurveIsSmoothAndKeepsEnds() {
+        XCTAssertEqual(RawDevelop.film(0), 0)
+        XCTAssertEqual(RawDevelop.film(1), 1, accuracy: 1e-9)
+        XCTAssertEqual(RawDevelop.film(0.18), 0.21, accuracy: 0.02)
+        let values = stride(from: 0.0, through: 1, by: 0.01).map(RawDevelop.film)
+        XCTAssertTrue(zip(values, values.dropFirst()).allSatisfy { $0 < $1 })
+    }
+
+    /// Zelfgemaakte Bayer-DNG met een verloop en bekende ruis.
+    func testRoughKeepsSensorNoise() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "ruis", withExtension: "dng"))
+        let raw = try Data(contentsOf: url)
+        let rough = try XCTUnwrap(RawDevelop.negative(raw))
+        XCTAssertGreaterThan(rough.extent.width, 600)
+
+        let filter = try XCTUnwrap(CIRAWFilter(imageData: raw, identifierHint: "com.adobe.raw-image"))
+        filter.boostAmount = 0
+        filter.boostShadowAmount = 0
+        filter.luminanceNoiseReductionAmount = 1
+        filter.colorNoiseReductionAmount = 1
+        let smooth = try XCTUnwrap(filter.outputImage)
+        func noise(_ image: CIImage) -> Double {
+            let flat = flatten(image, image.extent.insetBy(dx: 40, dy: 40))
+            let soft = flat.clampedToExtent().applyingFilter("CIGaussianBlur", parameters: ["inputRadius": 3]).cropped(to: flat.extent)
+            return StableMerge.difference(flat, soft)
+        }
+        let kept = noise(rough), reduced = noise(smooth)
+        print("RUIS ruw \(kept) onderdrukt \(reduced)")
+        XCTAssertGreaterThan(kept, 0.002)
+        XCTAssertGreaterThan(kept, reduced * 1.1)
+
+        let processed = try XCTUnwrap(CIContext().jpegRepresentation(of: rough, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
+        let developed = try XCTUnwrap(CIImage(data: RawDevelop.develop(raw: raw, processed: processed)))
+        XCTAssertEqual(developed.extent.size, rough.extent.size)
     }
 
     // MARK: Editor

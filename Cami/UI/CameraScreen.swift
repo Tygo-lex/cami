@@ -8,6 +8,7 @@ struct CameraScreen: View {
     @State private var aimPoint: CGPoint?
     @State private var editor: EditorInput?
     @State private var picksPhoto = false
+    @State private var showsCredits = false
     @State private var pickedPhoto: PhotosPickerItem?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -60,6 +61,7 @@ struct CameraScreen: View {
             EditorScreen(input: input, library: model.library, tab: editorTab)
                 .onAppear { model.deactivate() }
         }
+        .sheet(isPresented: $showsCredits) { CreditsScreen() }
         .messageAlert($model.message)
         .modifier(HardwareShutter(isEnabled: editor == nil && model.status == .ready) { model.shutterPressed() })
     }
@@ -77,6 +79,11 @@ struct CameraScreen: View {
             model.mode = .long
         case "nacht":
             model.showNight()
+        case "ruw":
+            model.wantsRough = true
+            model.look = model.library.looks.first { $0.id == "linnen" } ?? .pure
+        case "bronnen":
+            showsCredits = true
         case "wiel":
             showsStyles = false
             model.control = .shutter
@@ -118,6 +125,7 @@ struct CameraScreen: View {
                 if model.capabilities.supportsRAW {
                     Toggle("RAW bewaren (stand Foto)", isOn: $model.wantsRAW)
                 }
+                Button("Bronnen", systemImage: "info.circle") { showsCredits = true }
             } label: {
                 Image(systemName: "slider.horizontal.3").font(.title3).frame(width: 44, height: 44).contentShape(.rect)
             }
@@ -204,17 +212,27 @@ struct CameraScreen: View {
                     }
                 }
             }
-            if model.offersNight {
-                Button { model.allowsNight.toggle() } label: {
-                    Label(model.allowsNight ? "Nacht" : "Nacht uit", systemImage: model.allowsNight ? "moon.fill" : "moon")
+            if model.mode == .photo {
+                HStack(spacing: 4) {
+                    if model.offersNight {
+                        Button { model.allowsNight.toggle() } label: {
+                            Label(model.allowsNight ? "Nacht" : "Nacht uit", systemImage: model.allowsNight ? "moon.fill" : "moon")
+                        }
+                        .buttonStyle(ChipStyle(isOn: model.allowsNight))
+                        .accessibilityLabel("Nachtmodus")
+                        .accessibilityValue(model.allowsNight ? "Aan" : "Uit")
+                    }
+                    if model.offersRough {
+                        Button("Ruw") { model.wantsRough.toggle() }
+                            .buttonStyle(ChipStyle(isOn: model.wantsRough))
+                            .accessibilityHint("Bewaart de natuurlijke ruis van de sensor")
+                            .accessibilityAddTraits(model.wantsRough ? .isSelected : [])
+                    }
                 }
-                .buttonStyle(ChipStyle(isOn: model.allowsNight))
-                .accessibilityLabel("Nachtmodus")
-                .accessibilityValue(model.allowsNight ? "Aan" : "Uit")
             }
             if !activeNotes.isEmpty {
                 Text(activeNotes).font(.footnote.weight(.medium)).shadow(color: .black.opacity(0.6), radius: 2)
-                    .padding(.top, model.mode == .long || model.offersNight ? 0 : 10)
+                    .padding(.top, model.mode == .long || model.offersRough || model.offersNight ? 0 : 10)
                     .allowsHitTesting(false)
             }
             Spacer()

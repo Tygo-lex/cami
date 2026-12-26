@@ -8,13 +8,14 @@ struct CapturedPhoto {
 }
 
 enum CameraError: LocalizedError {
-    case noCamera, notReady, noPhotoData, libraryDenied
+    case noCamera, notReady, noPhotoData, libraryDenied, rawFailed
 
     var errorDescription: String? {
         switch self {
         case .noCamera: "Geen camera gevonden op dit toestel."
         case .notReady: "De camera is nog niet klaar."
         case .noPhotoData: "De foto kon niet worden verwerkt."
+        case .rawFailed: "De RAW-opname kon niet worden ontwikkeld. Zet Ruw uit en probeer opnieuw."
         case .libraryDenied: "Geef Cami in Instellingen toegang om foto's toe te voegen."
         }
     }
