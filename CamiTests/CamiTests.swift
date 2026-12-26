@@ -54,6 +54,23 @@ final class CamiTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(exif?[kCGImagePropertyExifFNumber as String] as? Double), 1.8, accuracy: 0.01)
     }
 
+    func testWheelFollowsFinger() throws {
+        let wheel = WheelGeometry(radius: 150)
+        let centered = try XCTUnwrap(wheel.offset(ofStep: 30, position: 0.5))
+        XCTAssertEqual(centered.x, 0, accuracy: 1e-9)
+        XCTAssertEqual(centered.facing, 1, accuracy: 1e-9)
+        // Tien punten vegen naar links schuift de ribbel onder de vinger evenveel op.
+        let moved = try XCTUnwrap(wheel.offset(ofStep: 30, position: 0.5 + 10 / wheel.travel))
+        XCTAssertEqual(moved.x, -10, accuracy: 0.05)
+        XCTAssertNil(wheel.offset(ofStep: 60, position: 0))
+    }
+
+    func testClickSoundIsValidWav() {
+        let data = ClickSound.wav(frequency: 1000, duration: 0.01, volume: 0.3)
+        XCTAssertEqual(data.count, 44 + 441 * 2)
+        XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "RIFF")
+    }
+
     private func color(of image: CIImage) -> [UInt8] {
         var pixel = [UInt8](repeating: 0, count: 4)
         CIContext().render(image, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: 30, y: 40, width: 1, height: 1),

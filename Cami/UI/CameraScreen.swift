@@ -18,12 +18,17 @@ struct CameraScreen: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .foregroundStyle(Color.chalk)
-        .background(Color.bottle.ignoresSafeArea())
+        .background {
+            LinearGradient(colors: [Color(red: 0.08, green: 0.21, blue: 0.19), .bottle],
+                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
+        }
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
-        .sensoryFeedback(.impact, trigger: model.shutterCount)
+        .onChange(of: model.shutterCount) { Tactile.shared.shutter() }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
-            case .active: Task { await model.activate() }
+            case .active:
+                Tactile.shared.prepare()
+                Task { await model.activate() }
             case .background: model.deactivate()
             default: break
             }
@@ -41,15 +46,15 @@ struct CameraScreen: View {
     private var options: some View {
         HStack(spacing: 8) {
             if model.capabilities.supportsFlash {
-                ToggleChip(title: "Flits", symbol: "bolt.fill", isOn: model.wantsFlash) { model.wantsFlash.toggle() }
+                LatchKey(title: "Flits", symbol: "bolt.fill", isOn: model.wantsFlash) { model.wantsFlash.toggle() }
             }
-            ToggleChip(title: model.timerSeconds == 0 ? "Timer" : "\(model.timerSeconds) s",
+            LatchKey(title: model.timerSeconds == 0 ? "Timer" : "\(model.timerSeconds) s",
                        symbol: "timer", isOn: model.timerSeconds > 0) {
                 model.timerSeconds = [0: 3, 3: 10][model.timerSeconds] ?? 0
             }
-            ToggleChip(title: "Raster", symbol: "grid", isOn: model.showsGrid) { model.showsGrid.toggle() }
+            LatchKey(title: "Raster", symbol: "grid", isOn: model.showsGrid) { model.showsGrid.toggle() }
             if model.capabilities.supportsRAW {
-                ToggleChip(title: "RAW", symbol: "square.stack.3d.up", isOn: model.wantsRAW) { model.wantsRAW.toggle() }
+                LatchKey(title: "RAW", symbol: "square.stack.3d.up", isOn: model.wantsRAW) { model.wantsRAW.toggle() }
             }
         }
     }
@@ -96,6 +101,13 @@ struct CameraScreen: View {
                 }
             }
             .clipShape(.rect(cornerRadius: 22))
+            .padding(5)
+            .background(Color.black.opacity(0.5), in: .rect(cornerRadius: 27))
+            .overlay {
+                RoundedRectangle(cornerRadius: 27)
+                    .strokeBorder(LinearGradient(colors: [.black.opacity(0.6), .chalk.opacity(0.22)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
+            }
             .layoutPriority(1)
     }
 
@@ -130,28 +142,12 @@ struct CameraScreen: View {
     // MARK: Stijlen
 
     private var looks: some View {
-        HStack(spacing: 0) {
+        // Als de toetsenrij van een oude radio: één toets blijft ingedrukt.
+        HStack(spacing: 4) {
             ForEach(Look.all) { look in
-                let selected = look == model.look
-                Button { model.look = look } label: {
-                    VStack(spacing: 5) {
-                        Text(look.name)
-                            .font(.subheadline.weight(selected ? .bold : .regular))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        Capsule()
-                            .fill(selected ? Color.tangerine : .clear)
-                            .frame(width: 18, height: 3)
-                    }
-                    .frame(maxWidth: .infinity, minHeight: 40)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Stijl \(look.name)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
+                LatchKey(title: look.name, isOn: look == model.look) { model.look = look }
             }
         }
-        .sensoryFeedback(.selection, trigger: model.look.id)
     }
 
     // MARK: Handbediening
@@ -166,18 +162,21 @@ struct CameraScreen: View {
             if let scale = model.capabilities.scales[model.control] {
                 let value = model.value(of: model.control) ?? scale.range.lowerBound
                 HStack(spacing: 10) {
-                    Ruler(label: model.control.title,
+                    ThumbWheel(label: model.control.title,
                           valueText: model.control.label(for: value),
                           position: scale.position(of: value),
                           isActive: model.isManual(model.control)) {
                         model.set(model.control, position: $0)
                     }
-                    Button("Auto") { model.setAuto(model.control) }
-                        .font(.footnote.weight(.semibold))
-                        .frame(width: 52, height: 44)
-                        .background(Color.moss, in: .rect(cornerRadius: 12))
-                        .buttonStyle(.plain)
-                        .opacity(model.isManual(model.control) ? 1 : 0.4)
+                    .id(model.control)
+                    Button { model.setAuto(model.control) } label: {
+                        VStack(spacing: 6) {
+                            Text("Auto").font(.footnote.weight(.semibold))
+                            Lamp(isOn: !model.isManual(model.control))
+                        }
+                        .frame(width: 54, height: 50)
+                    }
+                        .buttonStyle(KeyStyle(latched: !model.isManual(model.control)))
                         .disabled(!model.isManual(model.control))
                 }
             }
@@ -186,7 +185,10 @@ struct CameraScreen: View {
 
     private func controlButton(_ control: CameraControl) -> some View {
         let selected = control == model.control
-        return Button { model.control = control } label: {
+        return Button {
+            Tactile.shared.keyDown()
+            model.control = control
+        } label: {
             VStack(spacing: 2) {
                 Text(control.title).font(.caption)
                 Text(model.value(of: control).map(control.label) ?? "Auto")
@@ -197,7 +199,7 @@ struct CameraScreen: View {
             .lineLimit(1)
             .minimumScaleFactor(0.7)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(selected ? Color.moss : .clear, in: .rect(cornerRadius: 12))
+            .background(selected ? Color.black.opacity(0.4) : .clear, in: .rect(cornerRadius: 12))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -220,15 +222,20 @@ struct CameraScreen: View {
             .clipShape(.rect(cornerRadius: 14))
 
             Button { model.shutterPressed() } label: {
+                // Holle kap waar je duim in valt.
                 Capsule()
-                    .fill(Color.tangerine)
-                    .frame(height: 64)
+                    .fill(LinearGradient(colors: [.black.opacity(0.22), .white.opacity(0.18)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .padding(9)
                     .overlay {
                         if model.countdown != nil {
                             Text("Stop").font(.headline).foregroundStyle(Color.bottle)
                         }
                     }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 62)
             }
+            .buttonStyle(KeyStyle(cap: .tangerine, ink: .bottle, depth: 11, radius: 31))
             .disabled(model.status != .ready || model.isCapturing)
             .accessibilityLabel(model.countdown == nil ? "Maak foto" : "Stop timer")
 
@@ -248,8 +255,9 @@ struct CameraScreen: View {
                     Text(model.lens.label).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
                 }
                 .frame(width: 64, height: 64)
-                .background(Color.moss, in: .rect(cornerRadius: 14))
             }
+            .menuStyle(.button)
+            .buttonStyle(KeyStyle(radius: 14))
             .accessibilityLabel("Lens, \(model.lens.label)")
             .disabled(model.lenses.isEmpty)
         }
