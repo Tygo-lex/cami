@@ -21,6 +21,8 @@ struct CreditsScreen: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("De LUT's zijn ongewijzigd en hebben in Cami een eigen naam. Korrel is door Cami toegevoegd.")
                         Link("Licentie: CC BY 4.0", destination: URL(string: "https://creativecommons.org/licenses/by/4.0/")!)
+                            .foregroundStyle(Color.accent)
+                            .underline()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -38,6 +40,8 @@ struct CreditsScreen: View {
             Text(looks).font(.headline)
             Text(credit)
             Link("Bronbestanden op GitHub", destination: URL(string: address)!)
+                .foregroundStyle(Color.accent)
+                .underline()
         }
     }
 }

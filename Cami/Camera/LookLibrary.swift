@@ -15,7 +15,10 @@ final class LookLibrary {
     func load() async {
         guard !isLoaded else { return }
         isLoaded = true
-        let loaded = await Task.detached { Look.builtIn() + Self.imported() }.value
+        let loaded = await Task.detached {
+            FilmGrain.prepare()
+            return Look.builtIn() + Self.imported()
+        }.value
         looks = [.pure] + loaded
     }
 

@@ -9,6 +9,10 @@ struct EditorInput: Identifiable {
     /// Onbewerkte opname, zodat je achteraf nog van stijl kunt wisselen.
     let data: Data
     var look = Look.pure
+    /// Korrel waarmee de foto is gemaakt, in de editor bij te stellen.
+    var grain = 0.0
+
+    var recipe: EditRecipe { EditRecipe(look: look, values: grain > 0 ? [.grain: grain] : [:]) }
 }
 
 @MainActor
@@ -25,7 +29,7 @@ final class EditorModel {
 
     init(input: EditorInput) {
         self.input = input
-        initial = EditRecipe(look: input.look)
+        initial = input.recipe
         recipe = initial
     }
 

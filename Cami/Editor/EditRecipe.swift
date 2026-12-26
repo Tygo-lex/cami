@@ -120,13 +120,20 @@ struct EditRecipe: Equatable {
     var values: [Adjustment: Double] = [:]
     var framing = Framing()
 
+    /// Korrel die Ruw standaard meegeeft, op de schaal van de editor.
+    static let roughGrain = 50.0
+
     var isNeutral: Bool {
         (look == .pure || strength == 0) && values.values.allSatisfy { $0 == 0 } && framing == Framing()
     }
 
     private func amount(_ adjustment: Adjustment) -> Double { (values[adjustment] ?? 0) / 100 }
 
-    func apply(to source: CIImage) -> CIImage {
+    /// Spreiding van de korrel: die van de stijl en de eigen instelling samen.
+    var grain: Double { hypot(look.grain * strength, amount(.grain) * 0.1) }
+
+    /// `seed` laat de korrel in de zoeker leven. Foto's gebruiken altijd nul.
+    func apply(to source: CIImage, seed: Int = 0) -> CIImage {
         guard !isNeutral, !source.extent.isInfinite, !source.extent.isEmpty else { return source }
         var image = framing.apply(to: source)
         let extent = image.extent
@@ -185,7 +192,7 @@ struct EditRecipe: Equatable {
             image = filter.outputImage?.cropped(to: extent) ?? image
         }
         image = Self.vignette(image, extent, look.vignette * strength + amount(.vignette))
-        image = Self.grain(image, extent, scale, look.grain * strength + amount(.grain) * 0.2)
+        image = FilmGrain.apply(to: image, extent: extent, scale: scale, amount: grain, seed: seed)
         return image.cropped(to: extent)
     }
 
@@ -198,22 +205,5 @@ struct EditRecipe: Equatable {
         filter.intensity = Float(min(amount, 1))
         filter.falloff = 0.6
         return filter.outputImage ?? image
-    }
-
-    private static func grain(_ image: CIImage, _ extent: CGRect, _ scale: Double, _ amount: Double) -> CIImage {
-        guard amount > 0, let noise = CIFilter.randomGenerator().outputImage else { return image }
-        let gray = CIFilter.colorMatrix()
-        // De ruisgenerator vult ook alfa willekeurig. Zonder dekkend beeld geeft dat witte spikkels.
-        gray.inputImage = noise.transformed(by: .init(scaleX: scale, y: scale)).settingAlphaOne(in: extent)
-        let weight = CIVector(x: amount, y: 0, z: 0, w: 0), base = 0.5 - amount / 2
-        gray.rVector = weight
-        gray.gVector = weight
-        gray.bVector = weight
-        gray.aVector = CIVector(x: 0, y: 0, z: 0, w: 0)
-        gray.biasVector = CIVector(x: base, y: base, z: base, w: 1)
-        let blend = CIFilter.overlayBlendMode()
-        blend.inputImage = gray.outputImage?.cropped(to: extent)
-        blend.backgroundImage = image
-        return blend.outputImage ?? image
     }
 }

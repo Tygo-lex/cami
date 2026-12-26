@@ -169,6 +169,11 @@ final class CameraModel {
     var offersRough: Bool { mode == .photo && capabilities.supportsRAW }
     var usesRough: Bool { offersRough && wantsRough }
 
+    /// Wat de zoeker toont en de foto krijgt.
+    var recipe: EditRecipe {
+        EditRecipe(look: look, values: usesRough ? [.grain: EditRecipe.roughGrain] : [:])
+    }
+
     private var usesNight: Bool { offersNight && allowsNight }
 
     private func update(_ value: CameraReading) {
@@ -271,7 +276,7 @@ final class CameraModel {
             isCapturing = false
             progress = nil
         }
-        let look = usesRough ? look.withoutGrain : look
+        let look = look, recipe = recipe, grain = usesRough ? EditRecipe.roughGrain : 0
         let night = usesNight
         if night || mode == .long {
             progress = "Houd stil"
@@ -282,11 +287,11 @@ final class CameraModel {
             let photo = try await takePhoto(night: night)
             guard let original = photo.processed else { throw CameraError.noPhotoData }
             let (data, preview) = try await Task.detached(priority: .userInitiated) {
-                let data = try PhotoStore.render(original, recipe: EditRecipe(look: look))
+                let data = try PhotoStore.render(original, recipe: recipe)
                 let preview = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
                 return (data, preview)
             }.value
-            lastShot = EditorInput(data: original, look: look)
+            lastShot = EditorInput(data: original, look: look, grain: grain)
             thumbnail = preview
             try await PhotoStore.save(processed: data, raw: photo.raw)
         } catch {

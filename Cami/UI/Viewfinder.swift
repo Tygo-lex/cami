@@ -62,7 +62,9 @@ struct Viewfinder: UIViewRepresentable {
                   let context, let buffer = commands?.makeCommandBuffer(),
                   let drawable = view.currentDrawable else { return }
 
-            let edited = recipe.apply(to: source)
+            // Live wisselt de korrel twaalf keer per seconde, zoals op film. Bij minder beweging staat hij stil.
+            let moves = !view.isPaused && !UIAccessibility.isReduceMotionEnabled
+            let edited = recipe.apply(to: source, seed: moves ? Int(CACurrentMediaTime() * 12) % 4096 : 0)
             let extent = edited.extent
             let scale = max(size.width / extent.width, size.height / extent.height)
             let target = CGRect(origin: .zero, size: size)

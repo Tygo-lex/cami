@@ -62,7 +62,8 @@ enum PhotoStore {
         guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
             throw CameraError.noPhotoData
         }
-        return try encode(recipe.apply(to: source), like: source, quality: 0.92)
+        return try encode(recipe.apply(to: source), like: source,
+                          quality: recipe.grain > 0 ? 0.96 : 0.92)
     }
 
     /// Schrijft HEIC met de opnamegegevens en kleurruimte van `source`.

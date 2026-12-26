@@ -116,6 +116,33 @@ final class CamiTests: XCTestCase {
         XCTAssertEqual(developed.extent.size, rough.extent.size)
     }
 
+    // MARK: Korrel
+
+    /// Spreiding in 8-bits stappen van het groene kanaal van een egaal vlak.
+    private func grain(_ recipe: EditRecipe, on gray: Double) -> (mean: Double, spread: Double) {
+        let side = 256, space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let flat = CIImage(color: CIColor(red: gray, green: gray, blue: gray, colorSpace: space)!)
+            .cropped(to: CGRect(x: 0, y: 0, width: side, height: side))
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        CIContext().render(recipe.apply(to: flat), toBitmap: &bytes, rowBytes: side * 4, bounds: flat.extent,
+                           format: .RGBA8, colorSpace: space)
+        let greens = stride(from: 1, to: bytes.count, by: 4).map { Double(bytes[$0]) }
+        let mean = greens.reduce(0, +) / Double(greens.count)
+        return (mean, (greens.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(greens.count)).squareRoot())
+    }
+
+    func testRoughGrainIsClearlyVisible() {
+        let rough = EditRecipe(values: [.grain: EditRecipe.roughGrain])
+        let middle = grain(rough, on: 0.5), white = grain(rough, on: 0.97), black = grain(rough, on: 0.04)
+        print("RUIS korrel midden \(middle) wit \(white) zwart \(black)")
+        XCTAssertGreaterThan(middle.spread, 4)
+        XCTAssertLessThan(middle.spread, 16)
+        XCTAssertEqual(middle.mean, 127.5, accuracy: 3)
+        XCTAssertLessThan(white.spread, middle.spread / 2)
+        XCTAssertLessThan(black.spread, middle.spread / 2)
+        XCTAssertEqual(grain(EditRecipe(), on: 0.5).spread, 0, accuracy: 0.5)
+    }
+
     // MARK: Editor
 
     func testStrengthBlendsLook() throws {

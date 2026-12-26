@@ -152,7 +152,7 @@ struct CameraScreen: View {
             .overlay {
                 GeometryReader { geometry in
                     ZStack {
-                        Viewfinder(frames: model.frames, recipe: EditRecipe(look: model.look))
+                        Viewfinder(frames: model.frames, recipe: model.recipe)
                             .onTapGesture { point in
                                 guard model.status == .ready else { return }
                                 aimPoint = point
@@ -225,7 +225,7 @@ struct CameraScreen: View {
                     if model.offersRough {
                         Button("Ruw") { model.wantsRough.toggle() }
                             .buttonStyle(ChipStyle(isOn: model.wantsRough))
-                            .accessibilityHint("Bewaart de natuurlijke ruis van de sensor")
+                            .accessibilityHint("Bewaart de ruis van de sensor en voegt filmkorrel toe")
                             .accessibilityAddTraits(model.wantsRough ? .isSelected : [])
                     }
                 }
