@@ -1,62 +1,128 @@
+import PhotosUI
 import SwiftUI
 
 struct CameraScreen: View {
     @State private var model = CameraModel()
+    @State private var showsStyles = true
     @State private var aimPoint: CGPoint?
+    @State private var editor: EditorInput?
+    @State private var picksPhoto = false
+    @State private var pickedPhoto: PhotosPickerItem?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        VStack(spacing: 14) {
-            options
-            finder
-            looks
-            controls
-            Spacer(minLength: 0)
-            bottomBar
+        GeometryReader { proxy in
+            VStack(spacing: 8) {
+                options.padding(.horizontal, 12)
+                finder
+                readouts.padding(.horizontal, 12)
+                slot.frame(height: 62)
+                Spacer(minLength: 0)
+                bottomBar.padding(.horizontal, 16)
+            }
+            // Met een thuisbalk mag de onderste rij iets zakken, dat geeft de zoeker ruimte.
+            .padding(.bottom, proxy.safeAreaInsets.bottom > 20 ? -12 : 8)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
         .foregroundStyle(Color.chalk)
-        .background {
-            LinearGradient(colors: [Color(red: 0.08, green: 0.21, blue: 0.19), .bottle],
-                           startPoint: .top, endPoint: .bottom).ignoresSafeArea()
-        }
+        .background(Color.bottle.ignoresSafeArea())
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
         .onChange(of: model.shutterCount) { Tactile.shared.shutter() }
         .onChange(of: scenePhase, initial: true) { _, phase in
             switch phase {
             case .active:
                 Tactile.shared.prepare()
-                Task { await model.activate() }
+                if editor == nil { Task { await model.activate() } }
             case .background: model.deactivate()
             default: break
             }
         }
-        .alert("Cami", isPresented: Binding(get: { model.message != nil },
-                                            set: { if !$0 { model.message = nil } })) {
-            Button("Oké", role: .cancel) {}
-        } message: {
-            Text(model.message ?? "")
+        .task {
+            await model.library.load()
+            #if targetEnvironment(simulator)
+            openDemoScreen()
+            #endif
+        }
+        .photosPicker(isPresented: $picksPhoto, selection: $pickedPhoto, matching: .images)
+        .onChange(of: pickedPhoto) { _, item in
+            guard let item else { return }
+            pickedPhoto = nil
+            Task {
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self) else { throw CameraError.noPhotoData }
+                    editor = EditorInput(data: data)
+                } catch {
+                    model.message = error.localizedDescription
+                }
+            }
+        }
+        .fullScreenCover(item: $editor) {
+            Task { await model.activate() }
+        } content: { input in
+            EditorScreen(input: input, library: model.library, tab: editorTab)
+                .onAppear { model.deactivate() }
+        }
+        .messageAlert($model.message)
+    }
+
+    #if targetEnvironment(simulator)
+    /// Opent een scherm via een opstartargument, voor schermafbeeldingen in de build.
+    private var demo: String? { UserDefaults.standard.string(forKey: "scherm") }
+    private var editorTab: EditorScreen.Tab {
+        demo == "uitsnede" ? .crop : (demo == "aanpassen" ? .adjust : .style)
+    }
+
+    private func openDemoScreen() {
+        switch demo {
+        case "wiel":
+            showsStyles = false
+            model.control = .shutter
+            model.set(.shutter, position: 0.52)
+        case "editor", "aanpassen", "uitsnede":
+            guard let data = DemoScene.data() else { return }
+            editor = EditorInput(data: data, look: model.library.looks.first { $0.id == "polder" } ?? .pure)
+        default:
+            break
         }
     }
+    #else
+    private var editorTab: EditorScreen.Tab { .style }
+    #endif
 
     // MARK: Bovenbalk
 
     private var options: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             if model.capabilities.supportsFlash {
-                LatchKey(title: "Flits", symbol: "bolt.fill", isOn: model.wantsFlash) { model.wantsFlash.toggle() }
+                option("Flits", isOn: model.wantsFlash) { model.wantsFlash.toggle() } label: {
+                    Image(systemName: model.wantsFlash ? "bolt.fill" : "bolt.slash")
+                }
             }
-            LatchKey(title: model.timerSeconds == 0 ? "Timer" : "\(model.timerSeconds) s",
-                       symbol: "timer", isOn: model.timerSeconds > 0) {
+            option(model.timerSeconds == 0 ? "Timer uit" : "Timer \(model.timerSeconds) seconden",
+                   isOn: model.timerSeconds > 0) {
                 model.timerSeconds = [0: 3, 3: 10][model.timerSeconds] ?? 0
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "timer")
+                    if model.timerSeconds > 0 { Text("\(model.timerSeconds) s").monospacedDigit() }
+                }
             }
-            LatchKey(title: "Raster", symbol: "grid", isOn: model.showsGrid) { model.showsGrid.toggle() }
+            option("Raster", isOn: model.showsGrid) { model.showsGrid.toggle() } label: {
+                Image(systemName: "grid")
+            }
+            Spacer(minLength: 0)
             if model.capabilities.supportsRAW {
-                LatchKey(title: "RAW", symbol: "square.stack.3d.up", isOn: model.wantsRAW) { model.wantsRAW.toggle() }
+                option("RAW", isOn: model.wantsRAW) { model.wantsRAW.toggle() } label: { Text("RAW") }
             }
         }
+    }
+
+    private func option(_ name: String, isOn: Bool, action: @escaping () -> Void,
+                        @ViewBuilder label: () -> some View) -> some View {
+        Button(action: action, label: label)
+            .buttonStyle(FlatStyle(isOn: isOn, padding: 12))
+            .accessibilityLabel(name)
+            .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     // MARK: Zoeker
@@ -67,17 +133,17 @@ struct CameraScreen: View {
             .overlay {
                 GeometryReader { geometry in
                     ZStack {
-                        Viewfinder(frames: model.frames, look: model.look)
+                        Viewfinder(frames: model.frames, recipe: EditRecipe(look: model.look))
                             .onTapGesture { point in
                                 guard model.status == .ready else { return }
                                 aimPoint = point
                                 model.aim(x: point.x / geometry.size.width, y: point.y / geometry.size.height)
                             }
                             .accessibilityLabel("Zoeker")
-                        if model.showsGrid { GridLines().allowsHitTesting(false) }
+                        if model.showsGrid { GridLines() }
                         if let aimPoint {
                             Circle()
-                                .stroke(Color.tangerine, lineWidth: 2)
+                                .stroke(Color.chalk, lineWidth: 1.5)
                                 .frame(width: 64, height: 64)
                                 .position(aimPoint)
                                 .allowsHitTesting(false)
@@ -88,9 +154,9 @@ struct CameraScreen: View {
                         }
                         if let count = model.countdown {
                             Text("\(count)")
-                                .font(.system(size: 120, weight: .bold))
+                                .font(.system(size: 120, weight: .medium))
                                 .monospacedDigit()
-                                .shadow(radius: 12)
+                                .shadow(color: .black.opacity(0.4), radius: 8)
                                 .allowsHitTesting(false)
                         }
                         Color.black
@@ -100,14 +166,7 @@ struct CameraScreen: View {
                     }
                 }
             }
-            .clipShape(.rect(cornerRadius: 22))
-            .padding(5)
-            .background(Color.black.opacity(0.5), in: .rect(cornerRadius: 27))
-            .overlay {
-                RoundedRectangle(cornerRadius: 27)
-                    .strokeBorder(LinearGradient(colors: [.black.opacity(0.6), .chalk.opacity(0.22)],
-                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1.5)
-            }
+            .clipped()
             .layoutPriority(1)
     }
 
@@ -123,9 +182,7 @@ struct CameraScreen: View {
                 Button("Open Instellingen") {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.tangerine)
-                .foregroundStyle(Color.bottle)
+                .buttonStyle(FlatStyle(isOn: true))
             }
             .multilineTextAlignment(.center)
             .padding(24)
@@ -133,109 +190,85 @@ struct CameraScreen: View {
             VStack(spacing: 16) {
                 Text(text).multilineTextAlignment(.center)
                 Button("Probeer opnieuw") { Task { await model.activate() } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(FlatStyle(isOn: true))
             }
             .padding(24)
         }
     }
 
-    // MARK: Stijlen
+    // MARK: Instellingen
 
-    private var looks: some View {
-        // Als de toetsenrij van een oude radio: één toets blijft ingedrukt.
+    private var readouts: some View {
         HStack(spacing: 4) {
-            ForEach(Look.all) { look in
-                LatchKey(title: look.name, isOn: look == model.look) { model.look = look }
-            }
-        }
-    }
-
-    // MARK: Handbediening
-
-    private var controls: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach(CameraControl.allCases.filter { model.capabilities.scales[$0] != nil }) { control in
-                    controlButton(control)
-                }
-            }
-            if let scale = model.capabilities.scales[model.control] {
-                let value = model.value(of: model.control) ?? scale.range.lowerBound
-                HStack(spacing: 10) {
-                    ThumbWheel(label: model.control.title,
-                          valueText: model.control.label(for: value),
-                          position: scale.position(of: value),
-                          isActive: model.isManual(model.control)) {
-                        model.set(model.control, position: $0)
-                    }
-                    .id(model.control)
-                    Button { model.setAuto(model.control) } label: {
-                        VStack(spacing: 6) {
-                            Text("Auto").font(.footnote.weight(.semibold))
-                            Lamp(isOn: !model.isManual(model.control))
-                        }
-                        .frame(width: 54, height: 50)
-                    }
-                        .buttonStyle(KeyStyle(latched: !model.isManual(model.control)))
-                        .disabled(!model.isManual(model.control))
+            Readout(title: "Stijl", value: model.look.name, isSelected: showsStyles) { showsStyles = true }
+            ForEach(CameraControl.allCases.filter { model.capabilities.scales[$0] != nil }) { control in
+                Readout(title: control.title,
+                        value: model.value(of: control).map(control.label) ?? "Auto",
+                        isSelected: !showsStyles && control == model.control,
+                        isManual: model.isManual(control)) {
+                    model.control = control
+                    showsStyles = false
                 }
             }
         }
     }
 
-    private func controlButton(_ control: CameraControl) -> some View {
-        let selected = control == model.control
-        return Button {
-            Tactile.shared.keyDown()
-            model.control = control
-        } label: {
-            VStack(spacing: 2) {
-                Text(control.title).font(.caption)
-                Text(model.value(of: control).map(control.label) ?? "Auto")
-                    .font(.footnote.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(model.isManual(control) ? Color.tangerine : .chalk)
+    /// Eén plek voor de stijlen of het wiel, zodat de zoeker groot blijft.
+    @ViewBuilder private var slot: some View {
+        if showsStyles {
+            LookStrip(library: model.library, selection: $model.look, message: $model.message,
+                      frames: model.frames, isLive: true)
+        } else if let scale = model.capabilities.scales[model.control] {
+            let value = model.value(of: model.control) ?? scale.range.lowerBound
+            HStack(spacing: 8) {
+                ThumbWheel(label: model.control.title,
+                           valueText: model.control.label(for: value),
+                           position: scale.position(of: value),
+                           marks: model.control.marks(on: scale),
+                           isActive: model.isManual(model.control)) {
+                    model.set(model.control, position: $0)
+                }
+                .id(model.control)
+                Button("Auto") { model.setAuto(model.control) }
+                    .buttonStyle(FlatStyle(padding: 8))
+                    .disabled(!model.isManual(model.control))
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background(selected ? Color.black.opacity(0.4) : .clear, in: .rect(cornerRadius: 12))
-            .contentShape(.rect)
+            .padding(.leading, 16)
+            .padding(.trailing, 8)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     // MARK: Onderbalk
 
     private var bottomBar: some View {
         HStack(spacing: 16) {
-            Group {
-                if let thumbnail = model.thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill()
-                        .accessibilityLabel("Laatste foto, bewaard")
-                } else {
-                    Color.moss.accessibilityHidden(true)
+            Menu {
+                if let shot = model.lastShot {
+                    Button("Laatste foto bewerken", systemImage: "slider.horizontal.3") { editor = shot }
                 }
-            }
-            .frame(width: 64, height: 64)
-            .clipShape(.rect(cornerRadius: 14))
-
-            Button { model.shutterPressed() } label: {
-                // Holle kap waar je duim in valt.
-                Capsule()
-                    .fill(LinearGradient(colors: [.black.opacity(0.22), .white.opacity(0.18)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .padding(9)
-                    .overlay {
-                        if model.countdown != nil {
-                            Text("Stop").font(.headline).foregroundStyle(Color.bottle)
+                Button("Kies uit fotobibliotheek", systemImage: "photo.on.rectangle") { picksPhoto = true }
+            } label: {
+                Group {
+                    if let thumbnail = model.thumbnail {
+                        Image(uiImage: thumbnail).resizable().scaledToFill()
+                    } else {
+                        VStack(spacing: 4) {
+                            Image(systemName: "slider.horizontal.3").font(.title3)
+                            Text("Bewerk").font(.caption2)
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 62)
+                }
+                .frame(width: 60, height: 60)
+                .clipShape(.rect(cornerRadius: 8))
+                .contentShape(.rect)
             }
-            .buttonStyle(KeyStyle(cap: .tangerine, ink: .bottle, depth: 11, radius: 31))
+            .accessibilityLabel("Foto bewerken")
+            .disabled(model.isCapturing || model.countdown != nil)
+
+            Button { model.shutterPressed() } label: {
+                Text(model.countdown == nil ? "" : "Stop").font(.headline).foregroundStyle(Color.bottle)
+            }
+            .buttonStyle(ShutterStyle())
             .disabled(model.status != .ready || model.isCapturing)
             .accessibilityLabel(model.countdown == nil ? "Maak foto" : "Stop timer")
 
@@ -252,31 +285,13 @@ struct CameraScreen: View {
             } label: {
                 VStack(spacing: 4) {
                     Image(systemName: "camera.aperture").font(.title3)
-                    Text(model.lens.label).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(model.lens.label).font(.caption2).lineLimit(1)
                 }
-                .frame(width: 64, height: 64)
+                .frame(width: 60, height: 60)
+                .contentShape(.rect)
             }
-            .menuStyle(.button)
-            .buttonStyle(KeyStyle(radius: 14))
             .accessibilityLabel("Lens, \(model.lens.label)")
             .disabled(model.lenses.isEmpty)
         }
-    }
-}
-
-private struct GridLines: View {
-    var body: some View {
-        Canvas { context, size in
-            var path = Path()
-            for i in 1...2 {
-                let x = size.width * CGFloat(i) / 3, y = size.height * CGFloat(i) / 3
-                path.move(to: CGPoint(x: x, y: 0))
-                path.addLine(to: CGPoint(x: x, y: size.height))
-                path.move(to: CGPoint(x: 0, y: y))
-                path.addLine(to: CGPoint(x: size.width, y: y))
-            }
-            context.stroke(path, with: .color(.white.opacity(0.35)), lineWidth: 0.75)
-        }
-        .accessibilityHidden(true)
     }
 }

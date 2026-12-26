@@ -15,7 +15,9 @@ final class FrameStore: @unchecked Sendable {
 
 struct Viewfinder: UIViewRepresentable {
     let frames: FrameStore
-    let look: Look
+    let recipe: EditRecipe
+    /// Live beeld tekent doorlopend, een foto alleen na een wijziging.
+    var isLive = true
 
     func makeCoordinator() -> Renderer { Renderer(frames: frames) }
 
@@ -25,17 +27,20 @@ struct Viewfinder: UIViewRepresentable {
         view.colorPixelFormat = .bgra8Unorm
         view.preferredFramesPerSecond = 30
         view.isOpaque = true
+        view.isPaused = !isLive
+        view.enableSetNeedsDisplay = !isLive
         view.delegate = context.coordinator
         return view
     }
 
     func updateUIView(_ view: MTKView, context: Context) {
-        context.coordinator.look = look
+        context.coordinator.recipe = recipe
+        if !isLive { view.setNeedsDisplay() }
     }
 
     final class Renderer: NSObject, MTKViewDelegate {
         let device = MTLCreateSystemDefaultDevice()
-        var look = Look.pure
+        var recipe = EditRecipe()
         private let frames: FrameStore
         private let commands: MTLCommandQueue?
         private let context: CIContext?
@@ -47,7 +52,9 @@ struct Viewfinder: UIViewRepresentable {
             context = commands.map { CIContext(mtlCommandQueue: $0, options: [.cacheIntermediates: false]) }
         }
 
-        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
+        func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
+            if view.isPaused { view.setNeedsDisplay() }
+        }
 
         func draw(in view: MTKView) {
             let size = view.drawableSize
@@ -55,10 +62,11 @@ struct Viewfinder: UIViewRepresentable {
                   let context, let buffer = commands?.makeCommandBuffer(),
                   let drawable = view.currentDrawable else { return }
 
-            let extent = source.extent
+            let edited = recipe.apply(to: source)
+            let extent = edited.extent
             let scale = max(size.width / extent.width, size.height / extent.height)
             let target = CGRect(origin: .zero, size: size)
-            let fitted = source
+            let fitted = edited
                 .transformed(by: .init(translationX: -extent.midX, y: -extent.midY))
                 .transformed(by: .init(scaleX: scale, y: scale))
                 .transformed(by: .init(translationX: size.width / 2, y: size.height / 2))
@@ -68,7 +76,7 @@ struct Viewfinder: UIViewRepresentable {
                                                   pixelFormat: view.colorPixelFormat, commandBuffer: buffer,
                                                   mtlTextureProvider: { drawable.texture })
             destination.colorSpace = colorSpace
-            _ = try? context.startTask(toRender: look.apply(to: fitted), to: destination)
+            _ = try? context.startTask(toRender: fitted, to: destination)
             buffer.present(drawable)
             buffer.commit()
         }

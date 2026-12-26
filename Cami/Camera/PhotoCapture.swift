@@ -55,9 +55,9 @@ final class PhotoCapture: NSObject, AVCapturePhotoCaptureDelegate {
 enum PhotoStore {
     private static let context = CIContext(options: [.cacheIntermediates: false])
 
-    /// Past de stijl toe op volle resolutie en behoudt de opnamegegevens.
-    static func render(_ data: Data, look: Look) throws -> Data {
-        if look == .pure { return data }
+    /// Past de bewerking toe op volle resolutie en behoudt de opnamegegevens.
+    static func render(_ data: Data, recipe: EditRecipe) throws -> Data {
+        if recipe.isNeutral { return data }
         guard let source = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
             throw CameraError.noPhotoData
         }
@@ -67,7 +67,13 @@ enum PhotoStore {
             tiff[kCGImagePropertyTIFFOrientation as String] = 1
             properties[kCGImagePropertyTIFFDictionary as String] = tiff
         }
-        let image = look.apply(to: source).settingProperties(properties)
+        if var exif = properties[kCGImagePropertyExifDictionary as String] as? [String: Any] {
+            // Kloppen niet meer na uitsnijden.
+            exif[kCGImagePropertyExifPixelXDimension as String] = nil
+            exif[kCGImagePropertyExifPixelYDimension as String] = nil
+            properties[kCGImagePropertyExifDictionary as String] = exif
+        }
+        let image = recipe.apply(to: source).settingProperties(properties)
         let space = source.colorSpace ?? CGColorSpace(name: CGColorSpace.displayP3)!
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         guard let output = context.heifRepresentation(of: image, format: .RGBA8, colorSpace: space,

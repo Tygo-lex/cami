@@ -4,11 +4,15 @@ import CoreImage
 
 enum DemoScene {
     /// Getekend landschap met kleurvlakken om stijlen op te beoordelen.
-    static func image() -> CIImage? {
+    static func image() -> CIImage? { CIImage(image: picture()) }
+
+    static func data() -> Data? { picture().jpegData(compressionQuality: 0.95) }
+
+    private static func picture() -> UIImage {
         let size = CGSize(width: 900, height: 1200)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let picture = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+        return UIGraphicsImageRenderer(size: size, format: format).image { renderer in
             let c = renderer.cgContext
             let sky = [UIColor(red: 0.36, green: 0.6, blue: 0.82, alpha: 1).cgColor,
                        UIColor(red: 0.97, green: 0.83, blue: 0.66, alpha: 1).cgColor] as CFArray
@@ -40,7 +44,6 @@ enum DemoScene {
             c.addLine(to: CGPoint(x: 415, y: 715))
             c.fillPath()
         }
-        return CIImage(image: picture)
     }
 }
 #endif

@@ -13,7 +13,11 @@ struct WheelGeometry {
 
     /// Horizontale plek ten opzichte van het midden, of nil als de ribbel achterop zit.
     func offset(ofStep step: Int, position: Double) -> (x: Double, facing: Double)? {
-        let angle = (Double(step) - position * Double(Self.steps)) * Self.pitch
+        offset(of: Double(step) / Double(Self.steps), position: position)
+    }
+
+    func offset(of place: Double, position: Double) -> (x: Double, facing: Double)? {
+        let angle = (place - position) * Double(Self.steps) * Self.pitch
         guard abs(angle) < .pi / 2 else { return nil }
         return (radius * sin(angle), cos(angle))
     }
@@ -21,11 +25,18 @@ struct WheelGeometry {
     static func notch(at position: Double) -> Int { Int((position * Double(steps)).rounded()) }
 }
 
+/// Gegraveerde waarde op het wiel.
+struct WheelMark: Equatable {
+    let position: Double
+    let text: String
+}
+
 /// Geribbeld duimwiel met massa: het loopt uit na een veeg en stoot aan het eind van de schaal.
 struct ThumbWheel: View {
     let label: String
     let valueText: String
     let position: Double
+    let marks: [WheelMark]
     let isActive: Bool
     let onChange: (Double) -> Void
 
@@ -41,7 +52,7 @@ struct ThumbWheel: View {
                 .contentShape(.rect)
                 .gesture(drag(geometry))
         }
-        .frame(height: 58)
+        .frame(height: 62)
         .onDisappear { spin?.cancel() }
         .accessibilityElement()
         .accessibilityLabel(label)
@@ -55,53 +66,46 @@ struct ThumbWheel: View {
 
     private func wheel(_ geometry: WheelGeometry) -> some View {
         ZStack {
-            // Uitsparing in de behuizing.
-            RoundedRectangle(cornerRadius: 16)
-                .fill(Color.black.opacity(0.55))
-                .overlay(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 16).stroke(Color.chalk.opacity(0.14), lineWidth: 1)
-                }
             Canvas { context, size in
                 let middle = size.width / 2
+                let band: CGFloat = 26
+                let full = CGRect(origin: .zero, size: size)
+                context.fill(Path(full), with: .color(.wheelBand))
+
                 for step in -26...(WheelGeometry.steps + 26) {
                     guard let place = geometry.offset(ofStep: step, position: position) else { continue }
-                    let onScale = (0...WheelGeometry.steps).contains(step)
-                    let major = onScale && step % 10 == 0
                     let width = max(0.6, geometry.radius * WheelGeometry.pitch * 0.62 * place.facing)
-                    let x = middle + place.x
-                    let ridge = CGRect(x: x - width / 2, y: 0, width: width, height: size.height)
+                    let ridge = CGRect(x: middle + place.x - width / 2, y: band, width: width, height: size.height - band)
                     // Licht op de linkerflank, schaduw rechts: zo leest elke ribbel als reliëf.
                     context.fill(Path(ridge), with: .linearGradient(
                         Gradient(colors: [.wheelLight, .wheelDark]),
                         startPoint: CGPoint(x: ridge.minX, y: 0), endPoint: CGPoint(x: ridge.maxX, y: 0)))
-                    if major {
-                        context.fill(Path(ridge.insetBy(dx: 0, dy: size.height * 0.3)), with: .color(.chalk))
-                    }
+                }
+                for mark in marks {
+                    guard let place = geometry.offset(of: mark.position, position: position), place.facing > 0.2 else { continue }
+                    var copy = context
+                    copy.translateBy(x: middle + place.x, y: band / 2)
+                    copy.scaleBy(x: place.facing, y: 1)
+                    copy.draw(Text(mark.text).font(.caption.weight(.medium)).monospacedDigit().foregroundStyle(Color.chalk),
+                              at: .zero)
                 }
                 // Kromming van de cilinder.
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
+                context.fill(Path(full), with: .linearGradient(
                     Gradient(stops: [
-                        .init(color: .black.opacity(0.9), location: 0),
-                        .init(color: .black.opacity(0.25), location: 0.22),
+                        .init(color: .black.opacity(0.85), location: 0),
+                        .init(color: .black.opacity(0.2), location: 0.22),
                         .init(color: .clear, location: 0.5),
-                        .init(color: .black.opacity(0.25), location: 0.78),
-                        .init(color: .black.opacity(0.9), location: 1),
+                        .init(color: .black.opacity(0.2), location: 0.78),
+                        .init(color: .black.opacity(0.85), location: 1),
                     ]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0)))
-                context.fill(Path(CGRect(origin: .zero, size: size)), with: .linearGradient(
-                    Gradient(colors: [.black.opacity(0.45), .white.opacity(0.1), .black.opacity(0.5)]),
-                    startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
             }
-            .clipShape(.rect(cornerRadius: 11))
-            .padding(5)
+            .clipShape(.rect(cornerRadius: 8))
 
-            // Vaste wijzer.
-            VStack {
-                Capsule().frame(width: 4, height: 13)
-                Spacer()
-                Capsule().frame(width: 4, height: 13)
-            }
-            .foregroundStyle(isActive ? Color.tangerine : .chalk)
-            .shadow(color: .black.opacity(0.6), radius: 1, y: 1)
+            // Vaste wijzer, onder de waarde.
+            Rectangle()
+                .fill(isActive ? Color.tangerine : .chalk)
+                .frame(width: 2)
+                .padding(.top, 24)
         }
     }
 
@@ -131,7 +135,7 @@ struct ThumbWheel: View {
         if hitStop {
             Tactile.shared.wheelStop()
         } else if before != after {
-            Tactile.shared.notch(major: after % 10 == 0)
+            Tactile.shared.notch(major: marks.contains { (min(current, next)...max(current, next)).contains($0.position) })
         }
         if next != current {
             current = next

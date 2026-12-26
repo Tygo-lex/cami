@@ -26,32 +26,122 @@ final class CamiTests: XCTestCase {
         XCTAssertEqual(PreviewPoint.devicePoint(x: 0, y: 0, mirrored: true), CGPoint(x: 0, y: 0))
     }
 
-    func testLooksKeepSizeAndGraphiteIsGray() throws {
-        let rect = CGRect(x: 0, y: 0, width: 60, height: 80)
-        let source = CIImage(color: CIColor(red: 0.8, green: 0.3, blue: 0.2)).cropped(to: rect)
-        for look in Look.all { XCTAssertEqual(look.apply(to: source).extent, rect, look.name) }
+    // MARK: LUT's
 
-        let pixel = try color(of: XCTUnwrap(Look.all.first { $0.id == "grafiet" }).apply(to: source))
+    private func cube(size: Int = 2, header: String = "", _ map: (Double, Double, Double) -> (Double, Double, Double)) -> Data {
+        var text = "# test\r\nTITLE \"Proef\"\r\n\(header)LUT_3D_SIZE \(size)\r\n"
+        let top = Double(size - 1)
+        for b in 0..<size { for g in 0..<size { for r in 0..<size {
+            let c = map(Double(r) / top, Double(g) / top, Double(b) / top)
+            text += "\(c.0) \(c.1) \(c.2)\r\n"
+        } } }
+        return Data(text.utf8)
+    }
+
+    private let orange = CIImage(color: CIColor(red: 0.8, green: 0.4, blue: 0.2, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!)
+        .cropped(to: CGRect(x: 0, y: 0, width: 60, height: 80))
+
+    func testCubeAppliesChannelsInOrder() throws {
+        let lut = try CubeLut(cube { r, g, b in (g, b, r) })
+        XCTAssertEqual(lut.title, "Proef")
+        assertColor(lut.apply(to: orange), [102, 51, 204])
+    }
+
+    func testCubeResamplesDomainAndLargeSizes() throws {
+        // Bereik 0...2 met identieke uitvoer halveert dus elke waarde.
+        let wide = try CubeLut(cube(size: 5, header: "DOMAIN_MIN 0 0 0\r\nDOMAIN_MAX 2 2 2\r\n") { ($0, $1, $2) })
+        assertColor(wide.apply(to: orange), [102, 51, 26])
+        let large = try CubeLut(cube(size: 65) { ($0, $1, $2) })
+        XCTAssertEqual(large.size, 64)
+        assertColor(large.apply(to: orange), [204, 102, 51])
+    }
+
+    func testCubeRejectsBadFiles() {
+        func check(_ text: String, _ expected: CubeError) {
+            XCTAssertThrowsError(try CubeLut(Data(text.utf8))) { XCTAssertEqual($0 as? CubeError, expected) }
+        }
+        check("hallo", .unreadable)
+        check("LUT_1D_SIZE 2\n0 0 0\n1 1 1", .oneDimensional)
+        check("LUT_3D_SIZE 2\n0 0 0", .wrongCount)
+        check("LUT_3D_SIZE 900", .badSize)
+        check("LUT_3D_SIZE 2\n0 0", .unreadable)
+    }
+
+    func testBuiltInLooks() throws {
+        let looks = Look.builtIn()
+        XCTAssertEqual(looks.map(\.id), ["klei", "polder", "mist", "kermis", "grafiet"])
+        for look in looks {
+            XCTAssertEqual(EditRecipe(look: look).apply(to: orange).extent, orange.extent, look.name)
+        }
+        let pixel = color(of: try XCTUnwrap(looks.last?.lut).apply(to: orange))
         XCTAssertLessThanOrEqual(Int(pixel.max()!) - Int(pixel.min()!), 2)
-        XCTAssertGreaterThan(pixel[0], 20)
-        XCTAssertLessThan(pixel[0], 235)
+    }
+
+    // MARK: Editor
+
+    func testStrengthBlendsLook() throws {
+        let look = Look(id: "proef", name: "Proef", lut: try CubeLut(cube { _, _, _ in (0, 0, 0) }))
+        XCTAssertTrue(EditRecipe(look: look, strength: 0).isNeutral)
+        assertColor(EditRecipe(look: look).apply(to: orange), [0, 0, 0])
+        let half = color(of: EditRecipe(look: look, strength: 0.5).apply(to: orange))
+        XCTAssertGreaterThan(half[0], 80)
+        XCTAssertLessThan(half[0], 200)
+    }
+
+    func testAdjustmentsMoveInTheRightDirection() {
+        let before = color(of: orange)
+        let bright = color(of: EditRecipe(values: [.exposure: 50]).apply(to: orange))
+        XCTAssertGreaterThan(bright[1], before[1])
+        let warm = color(of: EditRecipe(values: [.warmth: 100]).apply(to: orange))
+        XCTAssertLessThan(Double(warm[2]) / Double(warm[0]), Double(before[2]) / Double(before[0]))
+        let gray = color(of: EditRecipe(values: [.saturation: -100]).apply(to: orange))
+        XCTAssertLessThanOrEqual(Int(gray.max()!) - Int(gray.min()!), 2)
+    }
+
+    func testCropAlwaysStaysInsidePhoto() {
+        let source = CGSize(width: 3000, height: 4000)
+        for ratio in CropRatio.allCases {
+            for angle in [-15.0, 0, 7] {
+                for turns in 0...1 {
+                    let framing = Framing(quarterTurns: turns, angle: angle, ratio: ratio)
+                    let size = framing.turned(source), crop = framing.cropSize(in: source), slack = framing.slack(in: source)
+                    XCTAssertEqual(crop.width / crop.height, ratio.value(for: size), accuracy: 1e-6)
+                    let t = angle * .pi / 180
+                    for (sx, sy) in [(1.0, 1.0), (1, -1), (-1, 1), (-1, -1)] {
+                        let x = size.width / 2 + slack.width / 2 + (sx * crop.width * cos(t) - sy * crop.height * sin(t)) / 2
+                        let y = size.height / 2 - slack.height / 2 + (sx * crop.width * sin(t) + sy * crop.height * cos(t)) / 2
+                        XCTAssertTrue((-0.01...size.width + 0.01).contains(x) && (-0.01...size.height + 0.01).contains(y))
+                    }
+                }
+            }
+        }
+        let square = Framing(ratio: .square)
+        XCTAssertEqual(square.moved(from: .zero, by: CGSize(width: 50, height: 250), in: source), CGPoint(x: 0, y: 0.5))
+        let turned = Framing(quarterTurns: 1).apply(to: orange)
+        XCTAssertEqual(turned.extent, CGRect(x: 0, y: 0, width: 80, height: 60))
     }
 
     func testRenderKeepsUprightSizeAndMetadata() throws {
-        let rect = CGRect(x: 0, y: 0, width: 80, height: 60)
-        let source = CIImage(color: .red).cropped(to: rect).settingProperties([
+        let source = CIImage(color: .red).cropped(to: CGRect(x: 0, y: 0, width: 80, height: 60)).settingProperties([
             kCGImagePropertyOrientation as String: 6,
             kCGImagePropertyExifDictionary as String: [kCGImagePropertyExifFNumber as String: 1.8],
         ])
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
         let input = try XCTUnwrap(CIContext().jpegRepresentation(of: source, colorSpace: space))
-        XCTAssertEqual(try PhotoStore.render(input, look: .pure), input)
+        XCTAssertEqual(try PhotoStore.render(input, recipe: EditRecipe()), input)
+        XCTAssertEqual(EditorModel.preview(of: input)?.extent.size, CGSize(width: 60, height: 80))
 
-        let output = try PhotoStore.render(input, look: Look.all[1])
+        let output = try PhotoStore.render(input, recipe: EditRecipe(look: XCTUnwrap(Look.builtIn().first)))
         let result = try XCTUnwrap(CIImage(data: output, options: [.applyOrientationProperty: true]))
         XCTAssertEqual(result.extent.size, CGSize(width: 60, height: 80))
         let exif = result.properties[kCGImagePropertyExifDictionary as String] as? [String: Any]
         XCTAssertEqual(try XCTUnwrap(exif?[kCGImagePropertyExifFNumber as String] as? Double), 1.8, accuracy: 0.01)
+    }
+
+    private func assertColor(_ image: CIImage, _ expected: [Int], line: UInt = #line) {
+        for (a, b) in zip(color(of: image), expected) {
+            XCTAssertLessThanOrEqual(abs(Int(a) - b), 3, "\(color(of: image))", line: line)
+        }
     }
 
     func testWheelFollowsFinger() throws {

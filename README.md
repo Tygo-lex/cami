@@ -3,9 +3,11 @@
 Native camera-app voor iPhone (iOS 17 en hoger), gebouwd met SwiftUI, AVFoundation, Core Image en Metal.
 
 - Handbediening voor belichtingscorrectie, ISO, sluitertijd, scherpte en witbalans
-- Zes kleurstijlen, live in de zoeker en op volle resolutie in de foto
+- Kleurstijlen als echte 3D-LUT's, live in de zoeker en op volle resolutie in de foto
+- Eigen `.cube`-bestanden importeren (3D, bedoeld voor sRGB-beeld)
+- Editor: stijl en sterkte, licht en kleur, korrel, vignet, uitsnijden en rechtzetten. Bewaart altijd een kopie.
 - Opslaan als HEIC, optioneel met RAW (DNG) erbij. De RAW blijft onbewerkt.
-- Tastbare bediening: duimwiel met uitloop, toetsen met slag, trillingen en klikken
+- Tastbare bediening: duimwiel met uitloop, ontspanknop met slag, trillingen en klikken
 - Flits, timer, raster, lenskeuze en tikken om scherp te stellen
 
 ## Lokaal bouwen
@@ -20,5 +22,9 @@ Kies in Xcode bij Signing & Capabilities je team om op een iPhone te draaien. De
 
 ## GitHub Actions
 
-De workflow `iOS` test de app in de simulator en levert twee artifacts op: `Cami-unsigned` (IPA) en `schermafbeelding`.
+De workflow `iOS` test de app in de simulator en levert twee artifacts op: `Cami-unsigned` (IPA) en `schermafbeeldingen`.
 De IPA is niet ondertekend en moet nog ondertekend worden voordat een iPhone hem installeert.
+
+## Kleurstijlen
+
+De meegeleverde LUT's in `Cami/Luts` komen uit `Tools/make_luts.py`. Pas daar een stijl aan en draai het script opnieuw.

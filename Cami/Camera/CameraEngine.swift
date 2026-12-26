@@ -27,7 +27,7 @@ enum Lens: String, Identifiable, CaseIterable {
 }
 
 /// Beheert de camerasessie. Alle sessie- en toesteltoegang loopt via `queue`.
-final class CameraEngine: NSObject {
+final class CameraEngine: NSObject, @unchecked Sendable {
     /// Wordt aangeroepen op de videoqueue.
     var onFrame: ((CIImage) -> Void)?
     /// Worden aangeroepen op de hoofdthread.

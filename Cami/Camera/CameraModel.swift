@@ -20,6 +20,8 @@ final class CameraModel {
     private(set) var isCapturing = false
     private(set) var shutterCount = 0
     private(set) var thumbnail: UIImage?
+    /// Laatste opname zonder stijl, voor de editor.
+    private(set) var lastShot: EditorInput?
     var message: String?
 
     var look = Look.pure
@@ -29,6 +31,7 @@ final class CameraModel {
     var wantsRAW = false
     var wantsFlash = false
 
+    let library = LookLibrary()
     @ObservationIgnored let frames = FrameStore()
     @ObservationIgnored private let engine = CameraEngine()
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
@@ -199,24 +202,29 @@ final class CameraModel {
         isCapturing = true
         defer { isCapturing = false }
         shutterCount += 1
-        #if targetEnvironment(simulator)
-        message = "De simulator kan geen foto's maken."
-        #else
         let look = look
         do {
-            let photo = try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,
-                                                 flash: wantsFlash && capabilities.supportsFlash)
+            let photo = try await takePhoto()
+            guard let original = photo.processed else { throw CameraError.noPhotoData }
             let (data, preview) = try await Task.detached(priority: .userInitiated) {
-                guard let processed = photo.processed else { throw CameraError.noPhotoData }
-                let data = try PhotoStore.render(processed, look: look)
+                let data = try PhotoStore.render(original, recipe: EditRecipe(look: look))
                 let preview = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 160, height: 160))
                 return (data, preview)
             }.value
-            try await PhotoStore.save(processed: data, raw: photo.raw)
+            lastShot = EditorInput(data: original, look: look)
             thumbnail = preview
+            try await PhotoStore.save(processed: data, raw: photo.raw)
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private func takePhoto() async throws -> CapturedPhoto {
+        #if targetEnvironment(simulator)
+        CapturedPhoto(processed: DemoScene.data())
+        #else
+        try await engine.capture(raw: wantsRAW && capabilities.supportsRAW,
+                                 flash: wantsFlash && capabilities.supportsFlash)
         #endif
     }
 }

@@ -57,6 +57,22 @@ enum CameraControl: String, CaseIterable, Identifiable {
     }
 }
 
+extension CameraControl {
+    /// Gegraveerde waarden op het wiel.
+    func marks(on scale: ControlScale) -> [WheelMark] {
+        let values: [Double] = switch self {
+        case .bias: [-3, -2, -1, 0, 1, 2, 3]
+        case .iso: [25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600]
+        case .shutter: [32000, 16000, 8000, 4000, 2000, 1000, 500, 250, 125, 60, 30, 15, 8, 4, 2, 1].map { 1 / $0 }
+        case .focus: [0, 0.2, 0.4, 0.6, 0.8, 1]
+        case .whiteBalance: [3000, 4000, 5000, 6000, 7000, 8000, 9000]
+        }
+        return values.filter(scale.range.contains).map {
+            WheelMark(position: scale.position(of: $0), text: label(for: $0))
+        }
+    }
+}
+
 /// Bereiken en mogelijkheden van de actieve lens.
 struct LensCapabilities: Equatable {
     var scales: [CameraControl: ControlScale] = [:]

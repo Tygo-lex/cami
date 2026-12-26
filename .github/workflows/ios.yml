@@ -38,14 +38,17 @@ jobs:
         run: |
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
-          xcrun simctl launch "$UDID" nl.websignaal.cami
-          sleep 10
-          xcrun simctl io "$UDID" screenshot build/cami.png
+          mkdir -p build/schermen
+          for SCHERM in camera wiel editor aanpassen uitsnede; do
+            xcrun simctl launch --terminate-running-process "$UDID" nl.websignaal.cami -scherm "$SCHERM"
+            sleep 8
+            xcrun simctl io "$UDID" screenshot "build/schermen/$SCHERM.png"
+          done
 
       - uses: actions/upload-artifact@v4
         with:
-          name: schermafbeelding
-          path: build/cami.png
+          name: schermafbeeldingen
+          path: build/schermen
           retention-days: 14
 
   ipa:
