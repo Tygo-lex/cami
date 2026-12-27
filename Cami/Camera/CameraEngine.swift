@@ -43,6 +43,14 @@ final class CameraEngine: NSObject, @unchecked Sendable {
     private let videoQueue = DispatchQueue(label: "cami.video", qos: .userInteractive)
     private let photoOutput = AVCapturePhotoOutput()
     private let videoOutput = AVCaptureVideoDataOutput()
+    private let soundOutput = AVCaptureAudioDataOutput()
+    /// Stijl en korrel die op dit moment in de film komen.
+    let filmRecipe = Shared(EditRecipe())
+    /// Wordt aangeroepen op de hoofdthread als een film vanzelf stopt, bijvoorbeeld door een telefoontje.
+    var onFilmInterrupted: (() -> Void)?
+    // Alleen gebruiken op `videoQueue`.
+    private var recorder: FilmRecorder?
+    private var frameSize = CGSize.zero
     private var device: AVCaptureDevice?
     private var rotation: AVCaptureDevice.RotationCoordinator?
     private var captures: [Int64: PhotoCapture] = [:]
@@ -58,6 +66,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
                                                name: AVCaptureSession.runtimeErrorNotification, object: session)
         NotificationCenter.default.addObserver(self, selector: #selector(sceneChanged),
                                                name: AVCaptureDevice.subjectAreaDidChangeNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(interrupted),
+                                               name: AVCaptureSession.wasInterruptedNotification, object: session)
     }
 
     /// Na scherpstellen op een punt keert de camera terug naar automatisch zodra het beeld verandert.
@@ -72,6 +82,10 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             if $0.exposureMode != .custom { Self.setAuto(.iso, on: $0) }
             DispatchQueue.main.async { self.onSceneChange?() }
         }
+    }
+
+    @objc private func interrupted(_ note: Notification) {
+        DispatchQueue.main.async { self.onFilmInterrupted?() }
     }
 
     @objc private func runtimeError(_ note: Notification) {
@@ -104,28 +118,37 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         }
     }
 
-    func select(_ lens: Lens) async throws -> LensCapabilities {
-        try await withCheckedThrowingContinuation { continuation in
+    /// Met `film` staat de camera klaar om te filmen, anders voor foto's.
+    func select(_ lens: Lens, film: FilmFormat? = nil) async throws -> LensCapabilities {
+        // Een foto die nog binnenkomt, gaat verloren als de sessie nu verandert.
+        for _ in 0..<60 where await hasOpenCaptures() { try? await Task.sleep(for: .milliseconds(50)) }
+        return try await withCheckedThrowingContinuation { continuation in
             queue.async {
-                continuation.resume(with: Result { try self.configure(lens) })
+                continuation.resume(with: Result { try self.configure(lens, film) })
             }
         }
     }
 
-    private func configure(_ lens: Lens) throws -> LensCapabilities {
+    private func hasOpenCaptures() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { continuation.resume(returning: !self.captures.isEmpty) }
+        }
+    }
+
+    private func configure(_ lens: Lens, _ film: FilmFormat?) throws -> LensCapabilities {
         guard let device = lens.device else { throw CameraError.noCamera }
         let input = try AVCaptureDeviceInput(device: device)
 
-        try attach(input)
+        try attach(input, film)
         self.device = device
         rotation = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: nil)
         // Pas na het vastleggen kloppen het actieve formaat, de bereiken en de RAW-formaten.
         resetToAuto(device)
-        chooseQuality(for: device)
-        return capabilities(of: device)
+        if let film { setFrameRate(film.fps, on: device) } else { chooseQuality(for: device) }
+        return capabilities(of: device, film)
     }
 
-    private func attach(_ input: AVCaptureDeviceInput) throws {
+    private func attach(_ input: AVCaptureDeviceInput, _ film: FilmFormat?) throws {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
         session.sessionPreset = .photo
@@ -134,23 +157,53 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         previous.forEach(session.removeInput)
         guard session.canAddInput(input) else {
             previous.filter(session.canAddInput).forEach(session.addInput)
-            configureConnection()
+            configureConnection(isFilm: false)
             throw CameraError.notReady
         }
         session.addInput(input)
 
-        if !session.outputs.contains(photoOutput) {
+        if !session.outputs.contains(videoOutput) {
             videoOutput.alwaysDiscardsLateVideoFrames = true
             videoOutput.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
             videoOutput.setSampleBufferDelegate(self, queue: videoQueue)
-            guard session.canAddOutput(photoOutput), session.canAddOutput(videoOutput) else {
-                throw CameraError.notReady
-            }
-            session.addOutput(photoOutput)
-            photoOutput.maxPhotoQualityPrioritization = .quality
+            guard session.canAddOutput(videoOutput) else { throw CameraError.notReady }
             session.addOutput(videoOutput)
         }
-        configureConnection()
+        if let film {
+            if session.outputs.contains(photoOutput) { session.removeOutput(photoOutput) }
+            attachMicrophone()
+            session.sessionPreset = [film.preset, .hd1920x1080, .high].first(where: session.canSetSessionPreset) ?? .high
+        } else {
+            if session.outputs.contains(soundOutput) { session.removeOutput(soundOutput) }
+            if !session.outputs.contains(photoOutput) {
+                guard session.canAddOutput(photoOutput) else { throw CameraError.notReady }
+                session.addOutput(photoOutput)
+                photoOutput.maxPhotoQualityPrioritization = .quality
+            }
+        }
+        configureConnection(isFilm: film != nil)
+    }
+
+    /// Zonder toestemming voor de microfoon wordt het een film zonder geluid.
+    private func attachMicrophone() {
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized,
+              let microphone = AVCaptureDevice.default(for: .audio),
+              let input = try? AVCaptureDeviceInput(device: microphone), session.canAddInput(input) else { return }
+        session.addInput(input)
+        guard !session.outputs.contains(soundOutput), session.canAddOutput(soundOutput) else { return }
+        // Zelfde queue als het beeld, zodat de recorder nooit van twee kanten tegelijk gebruikt wordt.
+        soundOutput.setSampleBufferDelegate(self, queue: videoQueue)
+        session.addOutput(soundOutput)
+    }
+
+    private func setFrameRate(_ fps: Int, on device: AVCaptureDevice) {
+        guard device.activeFormat.videoSupportedFrameRateRanges.contains(where: {
+            $0.minFrameRate <= Double(fps) && Double(fps) <= $0.maxFrameRate
+        }), (try? device.lockForConfiguration()) != nil else { return }
+        let duration = CMTime(value: 1, timescale: CMTimeScale(fps))
+        device.activeVideoMinFrameDuration = duration
+        device.activeVideoMaxFrameDuration = duration
+        device.unlockForConfiguration()
     }
 
     /// Tot 24 megapixel als de lens dat kan, en opnames die elkaar mogen overlappen.
@@ -163,16 +216,19 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         if photoOutput.isResponsiveCaptureSupported { photoOutput.isResponsiveCaptureEnabled = true }
     }
 
-    private func configureConnection() {
+    private func configureConnection(isFilm: Bool) {
         guard let connection = videoOutput.connection(with: .video) else { return }
         if connection.isVideoRotationAngleSupported(90) { connection.videoRotationAngle = 90 }
         if connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = (session.inputs.first as? AVCaptureDeviceInput)?.device.position == .front
+            connection.isVideoMirrored = session.inputs.contains { ($0 as? AVCaptureDeviceInput)?.device.position == .front }
+        }
+        if connection.isVideoStabilizationSupported {
+            connection.preferredVideoStabilizationMode = isFilm ? .standard : .off
         }
     }
 
-    private func capabilities(of device: AVCaptureDevice) -> LensCapabilities {
+    private func capabilities(of device: AVCaptureDevice, _ film: FilmFormat?) -> LensCapabilities {
         var scales: [CameraControl: ControlScale] = [:]
         let low = max(Double(device.minExposureTargetBias), -3)
         let high = min(Double(device.maxExposureTargetBias), 3)
@@ -181,7 +237,7 @@ final class CameraEngine: NSObject, @unchecked Sendable {
             let format = device.activeFormat
             scales[.iso] = ControlScale(range: Double(format.minISO)...Double(format.maxISO), logarithmic: true)
             scales[.shutter] = ControlScale(
-                range: format.minExposureDuration.seconds...min(format.maxExposureDuration.seconds, 1),
+                range: format.minExposureDuration.seconds...min(format.maxExposureDuration.seconds, film.map { 1 / Double($0.fps) } ?? 1),
                 logarithmic: true)
         }
         if device.isLockingFocusWithCustomLensPositionSupported {
@@ -192,7 +248,8 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         }
         return LensCapabilities(scales: scales,
                                 supportsRAW: !photoOutput.availableRawPhotoPixelFormatTypes.isEmpty,
-                                supportsFlash: device.hasFlash)
+                                supportsFlash: film == nil ? device.hasFlash : device.hasTorch,
+                                supports4K: device.supportsSessionPreset(.hd4K3840x2160))
     }
 
     // MARK: Instellingen
@@ -235,6 +292,14 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         withDevice {
             let limits = $0.minAvailableVideoZoomFactor...$0.maxAvailableVideoZoomFactor
             $0.videoZoomFactor = min(max(CGFloat(factor), limits.lowerBound), limits.upperBound)
+        }
+    }
+
+    /// Lamp voor het filmen.
+    func setTorch(_ isOn: Bool) {
+        withDevice {
+            let mode: AVCaptureDevice.TorchMode = isOn ? .on : .off
+            if $0.hasTorch, $0.isTorchModeSupported(mode) { $0.torchMode = mode }
         }
     }
 
@@ -309,6 +374,77 @@ final class CameraEngine: NSObject, @unchecked Sendable {
         readingTimer = timer
         timer.resume()
     }
+
+    // MARK: Film
+
+    func startFilm(fps: Int, upright: Double, isMirrored: Bool) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            videoQueue.async {
+                continuation.resume(with: Result {
+                    guard self.recorder == nil, self.frameSize.width > 0 else { throw CameraError.notReady }
+                    // Klikken en trillingen horen niet op het geluidsspoor.
+                    try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(false)
+                    let sound = self.soundOutput.connection(with: .audio) == nil
+                        ? nil : self.soundOutput.recommendedAudioSettingsForAssetWriter(writingTo: .mov)
+                    self.recorder = try FilmRecorder(.init(size: self.frameSize, fps: fps, upright: upright,
+                                                           isMirrored: isMirrored, sound: sound))
+                })
+            }
+        }
+    }
+
+    func stopFilm() async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            videoQueue.async {
+                self.allowHaptics()
+                guard let recorder = self.recorder else {
+                    continuation.resume(throwing: CameraError.filmFailed)
+                    return
+                }
+                self.recorder = nil
+                recorder.finish { continuation.resume(with: $0) }
+            }
+        }
+    }
+
+    /// Met de microfoon aan zwijgt de ring, tenzij je dat uitdrukkelijk toestaat.
+    func allowHaptics() {
+        try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+    }
+
+    /// Alleen aanroepen op `videoQueue`.
+    private func show(_ image: CIImage, at time: CMTime) {
+        frameSize = image.extent.size
+        onFrame?(image)
+        guard let recorder else { return }
+        recorder.append(image, at: time, recipe: filmRecipe.value)
+        if recorder.hasFailed { DispatchQueue.main.async { self.onFilmInterrupted?() } }
+    }
+
+    #if targetEnvironment(simulator)
+    private var demoTimer: DispatchSourceTimer?
+
+    /// Speelt een langzaam schuivend testbeeld af als camerabeeld, nil stopt.
+    func playDemo(_ image: CIImage?, fps: Int) {
+        demoTimer?.cancel()
+        demoTimer = nil
+        guard let image else { return }
+        let height = (image.extent.height / 2).rounded(.down) * 2 - 4
+        let width = (height * 9 / 32).rounded(.down) * 2
+        let room = image.extent.width - width
+        let timer = DispatchSource.makeTimerSource(queue: videoQueue)
+        timer.schedule(deadline: .now(), repeating: 1 / Double(fps))
+        timer.setEventHandler { [weak self] in
+            let time = CMClockGetTime(CMClockGetHostTimeClock())
+            let x = image.extent.minX + (room * (0.5 + 0.4 * sin(time.seconds / 2))).rounded()
+            let frame = image.cropped(to: CGRect(x: x, y: image.extent.minY, width: width, height: height))
+                .transformed(by: .init(translationX: -x, y: -image.extent.minY))
+            self?.show(frame, at: time)
+        }
+        demoTimer = timer
+        timer.resume()
+    }
+    #endif
 
     // MARK: Foto
 
@@ -454,10 +590,14 @@ private extension CameraEngine {
     }
 }
 
-extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate {
+extension CameraEngine: AVCaptureVideoDataOutputSampleBufferDelegate, AVCaptureAudioDataOutputSampleBufferDelegate {
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
                        from connection: AVCaptureConnection) {
+        if output === soundOutput {
+            recorder?.append(sound: sampleBuffer)
+            return
+        }
         guard !holdsPreview, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        onFrame?(CIImage(cvPixelBuffer: buffer))
+        show(CIImage(cvPixelBuffer: buffer), at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
     }
 }

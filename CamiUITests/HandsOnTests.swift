@@ -81,4 +81,23 @@ final class HandsOnTests: XCTestCase {
         neon.tap()
         wait("De gekozen stijl staat op de ring") { self.value == "Neon" }
     }
+
+    func testFilmWithStyleAndPlayBack() {
+        app.buttons["Film"].tap()
+        wait("Film staat aan") { self.app.buttons["Korrel"].isSelected }
+        let shutter = app.buttons["sluiter"]
+        wait("De knop start een film") { shutter.label == "Start film" && shutter.isEnabled }
+        shutter.tap()
+        wait("De film loopt") { shutter.label == "Stop film" }
+        turn(left: true)
+        wait("De stijl wisselt tijdens het filmen") { self.value != "Puur" }
+        shutter.tap()
+        let album = app.descendants(matching: .any)["album"].firstMatch
+        wait("De film is bewaard") { album.label == "Laatste film bekijken" && album.isEnabled }
+        album.tap()
+        XCTAssertTrue(app.staticTexts["Laatste film"].waitForExistence(timeout: 10))
+        app.buttons["Klaar"].tap()
+        app.buttons["Film"].tap()
+        wait("Terug naar foto's") { shutter.label == "Maak foto" }
+    }
 }

@@ -15,6 +15,7 @@ struct CameraScreen: View {
     @State private var picksPhoto = false
     @State private var showsCredits = false
     @State private var showsStyles = false
+    @State private var playing: FilmClip?
     @State private var pickedPhoto: PhotosPickerItem?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
@@ -29,7 +30,9 @@ struct CameraScreen: View {
         GeometryReader { proxy in
             let layout = DeckLayout(size: proxy.size)
             VStack(spacing: 0) {
-                finder.frame(width: layout.photo.width, height: layout.photo.height)
+                // Film is 9:16. Smaller tonen, zodat je precies ziet wat erop komt.
+                finder.frame(width: model.mode == .film ? layout.photo.height * 9 / 16 : layout.photo.width,
+                             height: layout.photo.height)
                 readouts.frame(height: DeckLayout.row).padding(.horizontal, 8).padding(.top, DeckLayout.gap)
                 deck(layout.dial)
                 Spacer(minLength: 0)
@@ -93,6 +96,7 @@ struct CameraScreen: View {
         .sheet(isPresented: $showsStyles) {
             StylesScreen(library: model.library, selection: $model.look, frames: model.frames)
         }
+        .sheet(item: $playing) { FilmScreen(clip: $0) }
         .sheet(isPresented: $showsCredits) { CreditsScreen() }
         .messageAlert($model.message)
         .modifier(HardwareShutter(isEnabled: editor == nil && model.status == .ready) { model.shutterPressed() })
@@ -109,6 +113,15 @@ struct CameraScreen: View {
         func style(_ id: String) -> Look { model.library.looks.first { $0.id == id } ?? .pure }
         switch demo {
         case "lang": model.mode = .long
+        case "film", "filmt":
+            model.look = style("goud")
+            Task {
+                while model.status != .ready { try? await Task.sleep(for: .milliseconds(100)) }
+                await model.choose(.film)
+                guard demo == "filmt" else { return }
+                try? await Task.sleep(for: .seconds(1))
+                model.shutterPressed()
+            }
         case "nacht": model.showNight()
         case "ruw":
             model.wantsRough = true
@@ -142,7 +155,8 @@ struct CameraScreen: View {
         GeometryReader { proxy in
             ZStack {
                 Color.black
-                Viewfinder(frames: model.frames, recipe: model.recipe)
+                Viewfinder(frames: model.frames, recipe: model.recipe,
+                           grainRate: model.mode == .film ? Double(model.film.fps) : 12)
                     .accessibilityLabel("Zoeker")
                 if model.showsGrid { GridLines() }
                 if model.showsLevel, let tilt = model.attitude.tilt, abs(tilt) < 10 {
@@ -233,17 +247,12 @@ struct CameraScreen: View {
     private var finderControls: some View {
         VStack {
             HStack(alignment: .top) {
-                Button { model.wantsFlash.toggle() } label: {
-                    Image(systemName: model.wantsFlash ? "bolt.fill" : "bolt.slash.fill").upright(model.attitude)
-                }
-                .buttonStyle(LensStyle(isOn: model.wantsFlash))
-                .disabled(!model.capabilities.supportsFlash || model.mode != .photo)
-                .accessibilityLabel("Flits")
-                .accessibilityValue(model.wantsFlash ? "Aan" : "Uit")
+                light
                 Spacer()
-                moment
+                if let start = model.filmStart { filmClock(start) } else { moment }
                 Spacer()
-                settings
+                // Even breed als de knop links, zodat de tijd in het midden blijft.
+                if model.isFilming { Color.clear.frame(width: 44, height: 44) } else { settings }
             }
             Spacer()
             zoomRow
@@ -251,9 +260,70 @@ struct CameraScreen: View {
         .padding(8)
     }
 
+    @ViewBuilder private var light: some View {
+        if model.mode == .film {
+            Button { model.toggleLamp() } label: {
+                Image(systemName: model.isLampOn ? "flashlight.on.fill" : "flashlight.off.fill").upright(model.attitude)
+            }
+            .buttonStyle(LensStyle(isOn: model.isLampOn))
+            .disabled(!model.capabilities.supportsFlash)
+            .accessibilityLabel("Lamp")
+            .accessibilityValue(model.isLampOn ? "Aan" : "Uit")
+        } else {
+            Button { model.wantsFlash.toggle() } label: {
+                Image(systemName: model.wantsFlash ? "bolt.fill" : "bolt.slash.fill").upright(model.attitude)
+            }
+            .buttonStyle(LensStyle(isOn: model.wantsFlash))
+            .disabled(!model.capabilities.supportsFlash || model.mode != .photo)
+            .accessibilityLabel("Flits")
+            .accessibilityValue(model.wantsFlash ? "Aan" : "Uit")
+        }
+    }
+
+    private func filmClock(_ start: Date) -> some View {
+        HStack(spacing: 7) {
+            Circle().fill(Color.signal).frame(width: 9, height: 9)
+            Text(start, style: .timer).monospacedDigit()
+            if !model.hasSound { Image(systemName: "mic.slash.fill").accessibilityLabel("Zonder geluid") }
+        }
+        .font(.system(size: 15, weight: .semibold))
+        .fixedSize()
+        .padding(.horizontal, 14).frame(height: 40)
+        .background(Color.black.opacity(0.42), in: .capsule)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("filmtijd")
+    }
+
+    /// Resolutie en beeldjes per seconde. Tikken wisselt.
+    private var filmFormat: some View {
+        let is4K = model.film.is4K && model.capabilities.supports4K
+        return HStack(spacing: 0) {
+            Button(is4K ? "4K" : "HD") {
+                var next = model.film
+                next.is4K = !is4K
+                Task { await model.setFilm(next) }
+            }
+            .buttonStyle(LensStyle())
+            .disabled(!model.capabilities.supports4K)
+            .accessibilityLabel("Resolutie")
+            .accessibilityValue(is4K ? "4K" : "HD")
+            Button("\(model.film.fps)") {
+                var next = model.film
+                next.fps = next.fps == 24 ? 30 : 24
+                Task { await model.setFilm(next) }
+            }
+            .buttonStyle(LensStyle())
+            .accessibilityLabel("Beelden per seconde")
+            .accessibilityValue("\(model.film.fps)")
+        }
+    }
+
     /// Wat er nu speelt: belichtingstijd, nachtmodus of een ingestelde timer.
     @ViewBuilder private var moment: some View {
-        if model.mode == .long {
+        if model.mode == .film {
+            filmFormat
+        } else if model.mode == .long {
             HStack(spacing: 0) {
                 ForEach([2, 4, 8], id: \.self) { seconds in
                     Button("\(seconds) s") { model.longSeconds = seconds }
@@ -375,22 +445,28 @@ struct CameraScreen: View {
     private func deck(_ diameter: CGFloat) -> some View {
         dial(diameter)
             .overlay(alignment: .leading) {
-                VStack {
-                    Button("Lang") { model.mode = model.mode == .long ? .photo : .long }
-                        .buttonStyle(KeyStyle(isOn: model.mode == .long))
-                        .accessibilityHint("Lange belichting uit de hand")
-                    Spacer()
+                VStack(spacing: 0) {
+                    modeKey(.film).accessibilityHint("Filmen met stijl en korrel")
+                    modeKey(.long).accessibilityHint("Lange belichting uit de hand")
+                    Spacer(minLength: 0)
                     album
                 }
                 .padding(.top, 34).padding(.leading, 18)
-                .disabled(isBusy)
+                .disabled(isBusy || model.isFilming)
             }
             .overlay(alignment: .trailing) {
                 VStack {
-                    Button("Ruw") { model.wantsRough.toggle() }
-                        .buttonStyle(KeyStyle(isOn: model.usesRough))
-                        .disabled(!model.offersRough)
-                        .accessibilityHint("Bewaart de ruis van de sensor en voegt filmkorrel toe")
+                    if model.mode == .film {
+                        Button("Korrel") { model.wantsGrain.toggle() }
+                            .buttonStyle(KeyStyle(isOn: model.wantsGrain))
+                            .accessibilityHint("Legt filmkorrel over de hele film")
+                            .accessibilityAddTraits(model.wantsGrain ? .isSelected : [])
+                    } else {
+                        Button("Ruw") { model.wantsRough.toggle() }
+                            .buttonStyle(KeyStyle(isOn: model.usesRough))
+                            .disabled(!model.offersRough)
+                            .accessibilityHint("Bewaart de ruis van de sensor en voegt filmkorrel toe")
+                    }
                     Spacer()
                     Button { Task { await model.flip() } } label: {
                         Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 20, weight: .semibold))
@@ -402,11 +478,17 @@ struct CameraScreen: View {
                     }
                     .buttonStyle(PressStyle())
                     .accessibilityLabel(model.lens == .front ? "Camera achterop" : "Camera voorop")
-                    .disabled(!model.lenses.contains(.front))
+                    .disabled(!model.lenses.contains(.front) || model.isFilming)
                 }
                 .padding(.top, 34).padding(.trailing, 18)
                 .disabled(isBusy)
             }
+    }
+
+    private func modeKey(_ mode: ShootingMode) -> some View {
+        Button(mode.rawValue) { Task { await model.choose(model.mode == mode ? .photo : mode) } }
+            .buttonStyle(KeyStyle(isOn: model.mode == mode))
+            .accessibilityAddTraits(model.mode == mode ? .isSelected : [])
     }
 
     private func dial(_ diameter: CGFloat) -> some View {
@@ -426,10 +508,10 @@ struct CameraScreen: View {
                 model.set(model.control, position: position)
             }
         } center: {
-            ShutterKey(press: $press, isStop: model.countdown != nil) { model.shutterPressed() }
+            ShutterKey(press: $press, isStop: model.countdown != nil || model.isFilming, isFilm: model.mode == .film) { model.shutterPressed() }
                 .disabled(model.status != .ready || model.isCapturing)
                 .accessibilityIdentifier("sluiter")
-                .accessibilityLabel(model.countdown == nil ? "Maak foto" : "Stop timer")
+                .accessibilityLabel(shutterLabel)
                 .overlay {
                     Circle().trim(from: 0, to: model.exposed)
                         .stroke(Color.signal, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
@@ -442,9 +524,23 @@ struct CameraScreen: View {
         .disabled(isBusy && model.countdown == nil)
     }
 
+    private var shutterLabel: String {
+        if model.countdown != nil { return "Stop timer" }
+        if model.isFilming { return "Stop film" }
+        return model.mode == .film ? "Start film" : "Maak foto"
+    }
+
+    /// Opent de laatste opname, of de fotobibliotheek als die er niet is.
+    private func openLast() {
+        if let clip = model.lastFilm { playing = clip } else if let shot = model.lastShot { editor = shot } else { picksPhoto = true }
+    }
+
     /// Tik voor de laatste foto, vasthouden voor de fotobibliotheek.
     private var album: some View {
         Menu {
+            if let clip = model.lastFilm {
+                Button("Laatste film bekijken", systemImage: "play") { playing = clip }
+            }
             if let shot = model.lastShot {
                 Button("Laatste foto bewerken", systemImage: "slider.horizontal.3") { editor = shot }
             }
@@ -468,12 +564,13 @@ struct CameraScreen: View {
             .frame(width: 64)
             .contentShape(.rect)
         } primaryAction: {
-            if let shot = model.lastShot { editor = shot } else { picksPhoto = true }
+            openLast()
         }
         .menuStyle(.button)
         .buttonStyle(PressStyle())
         .accessibilityIdentifier("album")
-        .accessibilityLabel(model.lastShot == nil ? "Foto kiezen" : "Laatste foto bewerken")
+        .accessibilityLabel(model.lastFilm != nil ? "Laatste film bekijken"
+                            : (model.lastShot == nil ? "Foto kiezen" : "Laatste foto bewerken"))
     }
 }
 

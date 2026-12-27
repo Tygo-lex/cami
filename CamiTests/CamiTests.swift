@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreImage
 import XCTest
 @testable import Cami
@@ -81,6 +82,75 @@ final class CamiTests: XCTestCase {
         }
         let pixel = color(of: try XCTUnwrap(looks.first { $0.id == "krant" }?.lut).apply(to: orange))
         XCTAssertLessThanOrEqual(Int(pixel.max()!) - Int(pixel.min()!), 2)
+    }
+
+    // MARK: Film
+
+    /// Neemt een korte film op en geeft het derde beeldje terug, gedraaid zoals een speler het toont.
+    private func film(_ image: CIImage, _ setup: FilmRecorder.Setup, _ recipe: EditRecipe) async throws -> (AVURLAsset, CIImage) {
+        let recorder = try FilmRecorder(setup)
+        for i in 0..<12 {
+            recorder.append(image, at: CMTime(value: CMTimeValue(1000 + i), timescale: 24), recipe: recipe)
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        XCTAssertGreaterThan(recorder.frames, 6)
+        let url: URL = try await withCheckedThrowingContinuation { done in recorder.finish { done.resume(with: $0) } }
+        let asset = AVURLAsset(url: url)
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .positiveInfinity
+        return (asset, CIImage(cgImage: try await generator.image(at: CMTime(value: 2, timescale: 24)).image))
+    }
+
+    /// Standaardafwijking van groen in een vlak van 256 bij 256.
+    private func spread(of image: CIImage) -> Double {
+        let side = 256
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        CIContext().render(image, toBitmap: &bytes, rowBytes: side * 4, bounds: CGRect(x: 200, y: 200, width: side, height: side),
+                           format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        let greens = stride(from: 1, to: bytes.count, by: 4).map { Double(bytes[$0]) }
+        let mean = greens.reduce(0, +) / Double(greens.count)
+        return (greens.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(greens.count)).squareRoot()
+    }
+
+    private func plain(_ level: Double, _ size: CGSize) -> CIImage {
+        CIImage(color: CIColor(red: level, green: level, blue: level, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!)
+            .cropped(to: CGRect(origin: .zero, size: size))
+    }
+
+    func testFilmHasStyleGrainAndLength() async throws {
+        let size = CGSize(width: 1080, height: 1920), gray = plain(0.5, size)
+        let (asset, clean) = try await film(gray, .init(size: size, fps: 24), EditRecipe())
+        XCTAssertEqual(clean.extent.size, size)
+        let duration = try await asset.load(.duration).seconds
+        XCTAssertEqual(duration, 0.5, accuracy: 0.05)
+        for value in color(of: clean).prefix(3) { XCTAssertEqual(Double(value), 128, accuracy: 6) }
+
+        // De korrel moet de compressie overleven.
+        let grainy = try await film(gray, .init(size: size, fps: 24), EditRecipe(values: [.grain: EditRecipe.roughGrain], grainSize: 1.5)).1
+        let before = spread(of: clean), after = spread(of: grainy)
+        print("RUIS film zonder \(before) met \(after)")
+        XCTAssertLessThan(before, 1.5)
+        XCTAssertGreaterThan(after, 4)
+
+        let gold = try XCTUnwrap(Look.builtIn().first { $0.id == "goud" })
+        let styled = color(of: try await film(gray, .init(size: size, fps: 24), EditRecipe(look: gold)).1)
+        XCTAssertGreaterThan(Int(styled[0]), Int(styled[2]) + 40, "\(styled)")
+    }
+
+    func testSidewaysFilmPlaysUpright() async throws {
+        // Knoppen een kwartslag met de klok mee: in de zoeker ligt boven dan rechts.
+        let size = CGSize(width: 360, height: 640)
+        let scene = plain(0.9, CGSize(width: 180, height: 640)).transformed(by: .init(translationX: 180, y: 0))
+            .composited(over: plain(0.1, size))
+        for isMirrored in [false, true] {
+            let result = try await film(scene, .init(size: size, fps: 24, upright: 90, isMirrored: isMirrored), EditRecipe()).1
+            XCTAssertEqual(result.extent.size, CGSize(width: 640, height: 360))
+            let bottom = result, top = result.transformed(by: .init(translationX: 0, y: -250))
+            XCTAssertGreaterThan(color(of: top)[0], 180, "gespiegeld: \(isMirrored)")
+            XCTAssertLessThan(color(of: bottom)[0], 80, "gespiegeld: \(isMirrored)")
+        }
     }
 
     // MARK: Ruw

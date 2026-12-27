@@ -33,8 +33,9 @@ targets:
         UILaunchScreen: {UIColorName: Behuizing}
         UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSCameraUsageDescription: Cami gebruikt de camera om foto's te maken.
-        NSPhotoLibraryAddUsageDescription: Cami bewaart je foto's in de fotobibliotheek.
+        NSCameraUsageDescription: Cami gebruikt de camera om foto's en films te maken.
+        NSMicrophoneUsageDescription: Cami neemt het geluid op bij je films.
+        NSPhotoLibraryAddUsageDescription: Cami bewaart je foto's en films in de fotobibliotheek.
   CamiTests:
     type: bundle.unit-test
     platform: iOS

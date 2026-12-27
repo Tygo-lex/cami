@@ -41,9 +41,10 @@ jobs:
         run: |
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
+          xcrun simctl privacy "$UDID" grant photos-add nl.websignaal.cami
           mkdir -p build/schermen
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100
-          for SCHERM in camera stijl roze nacht ruw lang ring stijlen bronnen editor aanpassen uitsnede; do
+          for SCHERM in camera stijl roze nacht ruw lang film filmt ring stijlen bronnen editor aanpassen uitsnede; do
             xcrun simctl launch --terminate-running-process "$UDID" nl.websignaal.cami -scherm "$SCHERM"
             sleep 8
             xcrun simctl io "$UDID" screenshot "build/schermen/$SCHERM.png"
@@ -53,7 +54,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          xcrun simctl privacy "$UDID" grant photos-add nl.websignaal.cami
           xcrun simctl io "$UDID" recordVideo --codec hevc --force build/schermen/bediening.mp4 &
           FILM=$!
           CODE=0
@@ -70,7 +70,7 @@ jobs:
           KLEIN=$(xcrun simctl create klein com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation)
           xcrun simctl bootstatus "$KLEIN" -b
           xcrun simctl install "$KLEIN" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
-          for SCHERM in ring editor; do
+          for SCHERM in ring film editor; do
             xcrun simctl launch --terminate-running-process "$KLEIN" nl.websignaal.cami -scherm "$SCHERM"
             sleep 10
             xcrun simctl io "$KLEIN" screenshot "build/schermen/klein-$SCHERM.png"

@@ -18,6 +18,8 @@ struct Viewfinder: UIViewRepresentable {
     let recipe: EditRecipe
     /// Live beeld tekent doorlopend, een foto alleen na een wijziging.
     var isLive = true
+    /// Zo vaak per seconde wisselt de korrel.
+    var grainRate = 12.0
 
     func makeCoordinator() -> Renderer { Renderer(frames: frames) }
 
@@ -36,12 +38,14 @@ struct Viewfinder: UIViewRepresentable {
 
     func updateUIView(_ view: MTKView, context: Context) {
         context.coordinator.recipe = recipe
+        context.coordinator.grainRate = grainRate
         if !isLive { view.setNeedsDisplay() }
     }
 
     final class Renderer: NSObject, MTKViewDelegate {
         let device = MTLCreateSystemDefaultDevice()
         var recipe = EditRecipe()
+        var grainRate = 12.0
         private let frames: FrameStore
         private let commands: MTLCommandQueue?
         private let context: CIContext?
@@ -63,9 +67,9 @@ struct Viewfinder: UIViewRepresentable {
                   let context, let buffer = commands?.makeCommandBuffer(),
                   let drawable = view.currentDrawable else { return }
 
-            // Live wisselt de korrel twaalf keer per seconde, zoals op film. Bij minder beweging staat hij stil.
+            // Live leeft de korrel, zoals op film. Bij minder beweging staat hij stil.
             let moves = !view.isPaused && !UIAccessibility.isReduceMotionEnabled
-            let edited = recipe.apply(to: source, seed: moves ? Int(CACurrentMediaTime() * 12) % 4096 : 0)
+            let edited = recipe.apply(to: source, seed: moves ? Int(CACurrentMediaTime() * grainRate) % 4096 : 0)
             let extent = edited.extent
             let scale = max(size.width / extent.width, size.height / extent.height)
             let target = CGRect(origin: .zero, size: size)

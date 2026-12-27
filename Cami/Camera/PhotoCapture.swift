@@ -10,7 +10,7 @@ struct CapturedPhoto {
 }
 
 enum CameraError: LocalizedError {
-    case noCamera, notReady, noPhotoData, libraryDenied, rawFailed
+    case noCamera, notReady, noPhotoData, libraryDenied, rawFailed, filmFailed
 
     var errorDescription: String? {
         switch self {
@@ -18,7 +18,8 @@ enum CameraError: LocalizedError {
         case .notReady: "De camera is nog niet klaar."
         case .noPhotoData: "De foto kon niet worden verwerkt."
         case .rawFailed: "De RAW-opname kon niet worden ontwikkeld. Zet Ruw uit en probeer opnieuw."
-        case .libraryDenied: "Geef Cami in Instellingen toegang om foto's toe te voegen."
+        case .filmFailed: "De film kon niet worden opgenomen."
+        case .libraryDenied: "Geef Cami in Instellingen toegang om foto's en films toe te voegen."
         }
     }
 }
@@ -118,9 +119,20 @@ enum PhotoStore {
         return output
     }
 
-    static func save(processed: Data, raw: Data?) async throws {
+    static func authorize() async throws {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else { throw CameraError.libraryDenied }
+    }
+
+    static func save(film: URL) async throws {
+        try await authorize()
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .video, fileURL: film, options: nil)
+        }
+    }
+
+    static func save(processed: Data, raw: Data?) async throws {
+        try await authorize()
         try await PHPhotoLibrary.shared().performChanges {
             let request = PHAssetCreationRequest.forAsset()
             request.addResource(with: .photo, data: processed, options: nil)

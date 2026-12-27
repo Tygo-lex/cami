@@ -119,6 +119,8 @@ struct EditRecipe: Equatable {
     var strength = 1.0
     var values: [Adjustment: Double] = [:]
     var framing = Framing()
+    /// Korrelgrootte. Film heeft grovere korrel nodig dan een foto om zichtbaar te blijven.
+    var grainSize = 1.0
 
     /// Korrel die Ruw standaard meegeeft, op de schaal van de editor.
     static let roughGrain = 50.0
@@ -192,7 +194,7 @@ struct EditRecipe: Equatable {
             image = filter.outputImage?.cropped(to: extent) ?? image
         }
         image = Self.vignette(image, extent, look.vignette * strength + amount(.vignette))
-        image = FilmGrain.apply(to: image, extent: extent, scale: scale, amount: grain, seed: seed)
+        image = FilmGrain.apply(to: image, extent: extent, scale: scale * grainSize, amount: grain, seed: seed)
         return image.cropped(to: extent)
     }
 

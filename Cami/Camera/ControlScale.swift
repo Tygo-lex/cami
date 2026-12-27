@@ -120,7 +120,9 @@ extension CameraControl {
 struct LensCapabilities: Equatable {
     var scales: [CameraControl: ControlScale] = [:]
     var supportsRAW = false
+    /// Flits bij foto's, lamp bij het filmen.
     var supportsFlash = false
+    var supports4K = false
 }
 
 /// Waarden die de camera op dit moment gebruikt.

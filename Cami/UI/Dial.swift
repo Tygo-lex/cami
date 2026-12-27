@@ -252,12 +252,16 @@ private struct DialFace: View, Animatable {
 struct ShutterKey: View {
     @Binding var press: Double
     let isStop: Bool
+    var isFilm = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             Color.clear.overlay {
-                if isStop { RoundedRectangle(cornerRadius: 5).fill(Color.signal).frame(width: 26, height: 26) }
+                if isStop || isFilm {
+                    RoundedRectangle(cornerRadius: isStop ? 5 : 13).fill(Color.signal).frame(width: 26, height: 26)
+                        .animation(.snappy(duration: 0.2), value: isStop)
+                }
             }
         }
         .buttonStyle(KeyTravel(press: $press))

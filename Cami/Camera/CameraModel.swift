@@ -3,7 +3,7 @@ import Observation
 import UIKit
 
 enum ShootingMode: String, CaseIterable, Identifiable {
-    case photo = "Foto", long = "Lang"
+    case photo = "Foto", long = "Lang", film = "Film"
     var id: String { rawValue }
 }
 
@@ -49,14 +49,23 @@ final class CameraModel {
     private(set) var thumbnail: UIImage?
     /// Laatste opname zonder stijl, voor de editor.
     private(set) var lastShot: EditorInput?
+    /// Laatste film, als die nieuwer is dan de laatste foto.
+    private(set) var lastFilm: FilmClip?
+    /// Begin van de lopende film.
+    private(set) var filmStart: Date?
+    private(set) var film = FilmFormat()
+    private(set) var hasSound = true
+    private(set) var isLampOn = false
     var message: String?
 
-    var look = Look.pure
+    var look = Look.pure { didSet { shareRecipe() } }
+    /// Extra filmkorrel tijdens het filmen.
+    var wantsGrain = true { didSet { shareRecipe() } }
     var control = CameraControl.bias
     var timerSeconds = 0
     var showsGrid = true
     var showsLevel = true
-    var mode = ShootingMode.photo
+    var mode = ShootingMode.photo { didSet { shareRecipe() } }
     /// RAW en flits werken per losse opname en gelden dus alleen in de stand Foto.
     var wantsRAW = false
     /// Ruw: eigen ontwikkeling zonder ruisonderdrukking.
@@ -88,8 +97,15 @@ final class CameraModel {
             MainActor.assumeIsolated { self?.sceneChanges += 1 }
         }
         engine.onRuntimeError = { [weak self] text in
-            MainActor.assumeIsolated { self?.status = .failed(text) }
+            MainActor.assumeIsolated {
+                self?.endFilm()
+                self?.status = .failed(text)
+            }
         }
+        engine.onFilmInterrupted = { [weak self] in
+            MainActor.assumeIsolated { self?.endFilm() }
+        }
+        FilmRecorder.clean()
     }
 
     // MARK: Levenscyclus
@@ -121,6 +137,8 @@ final class CameraModel {
 
     func deactivate() {
         cancelCountdown()
+        endFilm()
+        isLampOn = false
         engine.stop()
         attitude.stop()
     }
@@ -137,7 +155,7 @@ final class CameraModel {
             .shutter: ControlScale(range: 0.0001...1, logarithmic: true),
             .focus: ControlScale(range: 0...1),
             .whiteBalance: ControlScale(range: 2500...9000),
-        ], supportsRAW: true, supportsFlash: true)
+        ], supportsRAW: true, supportsFlash: true, supports4K: true)
         reading.values = [.bias: 0, .iso: 100, .shutter: 1 / 125, .focus: 0.6, .whiteBalance: 5200]
         status = .ready
     }
@@ -165,8 +183,9 @@ final class CameraModel {
     func setZoom(_ value: Double, ends: Bool) async {
         guard status == .ready, !isCapturing, !isSwitching else { return }
         let range = lens == .front ? 1...5 : Zoom.range(lenses: backLenses, tele: teleFactor)
-        let wanted = min(max(value, range.lowerBound), range.upperBound)
-        if ends, lens != .front {
+        // Tijdens een film blijft de lens dezelfde, dus verder uitzoomen dan die lens kan niet.
+        let wanted = min(max(value, isFilming ? lensFactor : range.lowerBound), range.upperBound)
+        if ends, lens != .front, !isFilming {
             let best = Zoom.lens(for: wanted, among: backLenses, tele: teleFactor)
             if best != lens { await select(best) }
         }
@@ -187,16 +206,21 @@ final class CameraModel {
     }
 
     func select(_ newLens: Lens) async {
-        guard !isSwitching, !isCapturing else { return }
+        guard !isSwitching, !isCapturing, !isFilming else { return }
         isSwitching = true
         defer { isSwitching = false }
+        isLampOn = false
         #if targetEnvironment(simulator)
+        if mode == .film { engine.playDemo(DemoScene.image(), fps: film.fps) } else {
+            engine.playDemo(nil, fps: film.fps)
+            frames.image = DemoScene.image()
+        }
         lens = newLens
         manual = [:]
         zoom = lensFactor
         #else
         do {
-            capabilities = try await engine.select(newLens)
+            capabilities = try await engine.select(newLens, film: mode == .film ? film : nil)
             lens = newLens
             manual = [:]
             applyZoom(lensFactor)
@@ -212,6 +236,92 @@ final class CameraModel {
         #endif
     }
 
+    // MARK: Film
+
+    var isFilming: Bool { filmStart != nil }
+
+    /// Tijdens het filmen kun je van stijl en korrel wisselen, de film neemt dat over.
+    private func shareRecipe() { engine.filmRecipe.value = recipe }
+
+    /// Foto's en film vragen elk een andere instelling van de camera.
+    func choose(_ new: ShootingMode) async {
+        guard new != mode, status == .ready, !isSwitching, !isCapturing, !isFilming, countdown == nil else { return }
+        guard new == .film || mode == .film else {
+            mode = new
+            return
+        }
+        #if !targetEnvironment(simulator)
+        if new == .film {
+            let isFirst = AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
+            hasSound = await AVCaptureDevice.requestAccess(for: .audio)
+            if !hasSound, isFirst { message = "Zonder toegang tot de microfoon filmt Cami zonder geluid." }
+        }
+        #endif
+        mode = new
+        await reconfigure()
+    }
+
+    func setFilm(_ format: FilmFormat) async {
+        guard mode == .film, format != film, status == .ready, !isSwitching, !isCapturing, !isFilming else { return }
+        film = format
+        await reconfigure()
+    }
+
+    private func reconfigure() async {
+        let current = zoom
+        await select(lens)
+        applyZoom(current)
+        if mode == .film { engine.allowHaptics() }
+    }
+
+    func toggleLamp() {
+        isLampOn.toggle()
+        engine.setTorch(isLampOn)
+    }
+
+    private func startFilm() async {
+        guard !isCapturing, !isFilming else { return }
+        isCapturing = true
+        defer { isCapturing = false }
+        do {
+            // Vooraf vragen, zodat er geen film verloren gaat.
+            try await PhotoStore.authorize()
+            shareRecipe()
+            try await engine.startFilm(fps: film.fps, upright: attitude.upright, isMirrored: lens == .front)
+            filmStart = .now
+            UIApplication.shared.isIdleTimerDisabled = true
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func endFilm() {
+        guard isFilming else { return }
+        filmStart = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        pending += 1
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Film bewaren")
+        Task {
+            defer {
+                pending -= 1
+                UIApplication.shared.endBackgroundTask(background)
+            }
+            do {
+                let url = try await engine.stopFilm()
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                generator.appliesPreferredTrackTransform = true
+                generator.maximumSize = CGSize(width: 240, height: 240)
+                if let image = try? await generator.image(at: .zero).image { thumbnail = UIImage(cgImage: image) }
+                lastFilm = FilmClip(url: url)
+                try await PhotoStore.save(film: url)
+                // Pas opruimen als er geen andere film meer onderweg is.
+                if !isFilming, pending == 1 { FilmRecorder.clean(except: url) }
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+
     // MARK: Nachtmodus
 
     /// Donker genoeg, en geen instelling die om één losse opname vraagt.
@@ -225,7 +335,10 @@ final class CameraModel {
 
     /// Wat de zoeker toont en de foto krijgt.
     var recipe: EditRecipe {
-        EditRecipe(look: look, values: usesRough ? [.grain: EditRecipe.roughGrain] : [:])
+        if mode == .film {
+            return EditRecipe(look: look, values: wantsGrain ? [.grain: EditRecipe.roughGrain] : [:], grainSize: 1.5)
+        }
+        return EditRecipe(look: look, values: usesRough ? [.grain: EditRecipe.roughGrain] : [:])
     }
 
     private var usesNight: Bool { offersNight && allowsNight }
@@ -297,6 +410,10 @@ final class CameraModel {
     // MARK: Opname
 
     func shutterPressed() {
+        if isFilming {
+            endFilm()
+            return
+        }
         if countdown != nil {
             cancelCountdown()
             return
@@ -328,6 +445,10 @@ final class CameraModel {
     private static let maxPending = 6
 
     private func capture() async {
+        if mode == .film {
+            await startFilm()
+            return
+        }
         guard !isCapturing, pending < Self.maxPending else { return }
         isCapturing = true
         captureID += 1
@@ -379,6 +500,7 @@ final class CameraModel {
                     return (photo, original, data, preview)
                 }.value
                 lastShot = EditorInput(data: original, look: look, grain: grain)
+                lastFilm = nil
                 thumbnail = preview
                 try await PhotoStore.save(processed: data, raw: photo.raw)
             } catch {
