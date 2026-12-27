@@ -50,19 +50,6 @@ jobs:
             xcrun simctl io "$UDID" screenshot "build/schermen/$SCHERM.png"
           done
 
-      - name: Schermafbeeldingen op een klein scherm
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        run: |
-          KLEIN=$(xcrun simctl create klein com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation)
-          xcrun simctl bootstatus "$KLEIN" -b
-          xcrun simctl install "$KLEIN" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
-          for SCHERM in ring film korrel editor; do
-            xcrun simctl launch --terminate-running-process "$KLEIN" nl.websignaal.cami -scherm "$SCHERM"
-            sleep 10
-            xcrun simctl io "$KLEIN" screenshot "build/schermen/klein-$SCHERM.png"
-          done
-
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
@@ -102,6 +89,19 @@ jobs:
             -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO || CODE=$?
           kill -INT $FILM && wait $FILM || true
           exit $CODE
+
+      - name: Schermafbeeldingen op een klein scherm
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          KLEIN=$(xcrun simctl create klein com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation)
+          xcrun simctl bootstatus "$KLEIN" -b
+          xcrun simctl install "$KLEIN" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
+          for SCHERM in ring film korrel editor; do
+            xcrun simctl launch --terminate-running-process "$KLEIN" nl.websignaal.cami -scherm "$SCHERM"
+            sleep 10
+            xcrun simctl io "$KLEIN" screenshot "build/schermen/klein-$SCHERM.png"
+          done
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
