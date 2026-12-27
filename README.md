@@ -32,6 +32,12 @@ Kies in Xcode bij Signing & Capabilities je team om op een iPhone te draaien. De
 De workflow `iOS` test de app in de simulator, bedient hem met een UI-test en levert drie artifacts op: `Cami-unsigned` (IPA), `schermafbeeldingen` en `bediening` (een filmpje van die UI-test).
 De IPA is niet ondertekend en moet nog ondertekend worden voordat een iPhone hem installeert.
 
+## TestFlight
+
+De workflow `TestFlight` start je met de hand (Actions, TestFlight, Run workflow). Hij ondertekent de app en uploadt hem, alleen voor interne testers.
+Nodig: een betaald Apple Developer-account, een app in App Store Connect met bundle ID `nl.websignaal.cami`, een API-sleutel met de rol Admin
+en de repository secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (inhoud van het `.p8`-bestand) en `APPLE_TEAM_ID`.
+
 ## Kleurstijlen
 
 Alle meegeleverde LUT's komen van GitHub: van GlassMeter en slay (CC BY 4.0) en uit de Creative LUT Gallery (MIT).
