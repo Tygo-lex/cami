@@ -52,7 +52,15 @@ final class FilmRecorder: @unchecked Sendable {
 
     private static let context = CIContext(options: [.cacheIntermediates: false])
     /// Rec. 709 zoals iOS video afspeelt. Met `itur_709` wordt de film lichter dan de zoeker.
-    private static let space = CGColorSpace(name: CGColorSpace.coreMedia709)!
+    private static let space: CGColorSpace = {
+        let tags = [
+            kCVImageBufferColorPrimariesKey as String: kCVImageBufferColorPrimaries_ITU_R_709_2 as String,
+            kCVImageBufferTransferFunctionKey as String: kCVImageBufferTransferFunction_ITU_R_709_2 as String,
+            kCVImageBufferYCbCrMatrixKey as String: kCVImageBufferYCbCrMatrix_ITU_R_709_2 as String,
+        ]
+        return CVImageBufferCreateColorSpaceFromAttachments(tags as CFDictionary)?.takeRetainedValue()
+            ?? CGColorSpace(name: CGColorSpace.itur_709)!
+    }()
 
     var hasFailed: Bool { writer.status == .failed }
 
