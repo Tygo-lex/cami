@@ -1,7 +1,7 @@
 import AVFoundation
 import CoreImage
 
-struct FilmFormat: Equatable {
+struct FilmFormat: Codable, Equatable {
     var is4K = false
     var fps = 24
 

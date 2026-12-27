@@ -10,6 +10,7 @@ Native camera-app voor iPhone (iOS 17 en hoger), gebouwd met SwiftUI, AVFoundati
 - Eén draairing voor alles: stijlen, ISO, sluitertijd, licht, scherpte en witbalans, met klikken, uitloop en aanslag
 - Zoomen door te knijpen of met 0,5×, 1×, 2× en de telelens
 - Filmen in HD of 4K met 24 of 30 beelden per seconde. Stijl en filmkorrel staan in de film zelf, wisselen kan tijdens het opnemen
+- Eigen standaardkorrel voor foto, Ruw en film. Cami onthoudt ook je laatste stijl, raster, waterpas en filminstelling
 - Doorschieten: verwerken en bewaren gebeurt op de achtergrond
 - Nachtmodus die in het donker vanzelf aangaat: meerdere korte opnames, uitgelijnd en samengevoegd
 - Lange belichting van 2, 4 of 8 seconden uit de hand: water vervaagt, de rest blijft scherp

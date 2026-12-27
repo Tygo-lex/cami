@@ -84,6 +84,28 @@ final class CamiTests: XCTestCase {
         XCTAssertLessThanOrEqual(Int(pixel.max()!) - Int(pixel.min()!), 2)
     }
 
+    func testPreferencesSurviveRestart() throws {
+        let store = try XCTUnwrap(UserDefaults(suiteName: "cami.proef"))
+        defer { store.removePersistentDomain(forName: "cami.proef") }
+        XCTAssertEqual(Preferences.load(from: store), Preferences())
+        var mine = Preferences()
+        mine[.film] = GrainSetting(amount: 80, size: 2.2)
+        mine.lookID = "goud"
+        mine.filmFormat = FilmFormat(is4K: true, fps: 30)
+        mine.save(to: store)
+        XCTAssertEqual(Preferences.load(from: store), mine)
+        XCTAssertFalse(mine.hasStandardGrain)
+        mine.resetGrain()
+        XCTAssertTrue(mine.hasStandardGrain)
+        XCTAssertEqual(mine.lookID, "goud")
+    }
+
+    func testLookGrainCanBeSwitchedOff() {
+        let look = Look(id: "proef", name: "Proef", grain: 0.05)
+        XCTAssertEqual(EditRecipe(look: look).grain, 0.05, accuracy: 1e-9)
+        XCTAssertEqual(EditRecipe(look: look, usesLookGrain: false).grain, 0)
+    }
+
     // MARK: Film
 
     /// Neemt een korte film op en geeft het derde beeldje terug, gedraaid zoals een speler het toont.

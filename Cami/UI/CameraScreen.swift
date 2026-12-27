@@ -70,6 +70,7 @@ struct CameraScreen: View {
         }
         .task {
             await model.library.load()
+            model.restoreLook()
             #if targetEnvironment(simulator)
             openDemoScreen()
             #endif
@@ -97,6 +98,10 @@ struct CameraScreen: View {
             StylesScreen(library: model.library, selection: $model.look, frames: model.frames)
         }
         .sheet(item: $playing) { FilmScreen(clip: $0) }
+        .sheet(isPresented: Binding(get: { model.grainPreview != nil }, set: { if !$0 { model.grainPreview = nil } })) {
+            GrainScreen(preferences: $model.preferences,
+                        use: Binding(get: { model.grainPreview ?? .photo }, set: { model.grainPreview = $0 }))
+        }
         .sheet(isPresented: $showsCredits) { CreditsScreen() }
         .messageAlert($model.message)
         .modifier(HardwareShutter(isEnabled: editor == nil && model.status == .ready) { model.shutterPressed() })
@@ -129,6 +134,9 @@ struct CameraScreen: View {
         case "stijl": model.look = style("linnen")
         case "roze": model.look = style("roze")
         case "bronnen": showsCredits = true
+        case "korrel":
+            model.look = style("krant")
+            model.grainPreview = .film
         case "stijlen":
             model.look = style("blauwdruk")
             showsStyles = true
@@ -139,7 +147,7 @@ struct CameraScreen: View {
             aim = Aim(x: 0.5, y: 0.62)
         case "editor", "aanpassen", "uitsnede":
             guard let data = DemoScene.data() else { return }
-            editor = EditorInput(data: data, look: style("zomer"))
+            editor = EditorInput(data: data, recipe: EditRecipe(look: style("zomer")))
         default: break
         }
     }
@@ -365,6 +373,7 @@ struct CameraScreen: View {
             if model.capabilities.supportsRAW {
                 Toggle("DNG meebewaren", isOn: $model.wantsRAW)
             }
+            Button("Standaardkorrel", systemImage: "circle.dotted") { model.grainPreview = model.currentUse }
             Button("Alle stijlen", systemImage: "camera.filters") { showsStyles = true }
             Button("Bronnen", systemImage: "info.circle") { showsCredits = true }
         } label: {

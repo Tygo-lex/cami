@@ -53,21 +53,47 @@ final class CameraModel {
     private(set) var lastFilm: FilmClip?
     /// Begin van de lopende film.
     private(set) var filmStart: Date?
-    private(set) var film = FilmFormat()
+    var film: FilmFormat { preferences.filmFormat }
     private(set) var hasSound = true
     private(set) var isLampOn = false
     var message: String?
 
-    var look = Look.pure { didSet { shareRecipe() } }
+    var preferences = Preferences.load() {
+        didSet {
+            guard preferences != oldValue else { return }
+            preferences.save()
+            shareRecipe()
+        }
+    }
+    /// Toont in de zoeker de korrel die je aan het instellen bent.
+    var grainPreview: GrainUse?
+    var look = Look.pure {
+        didSet {
+            preferences.lookID = look.id
+            shareRecipe()
+        }
+    }
     /// Extra filmkorrel tijdens het filmen.
-    var wantsGrain = true { didSet { shareRecipe() } }
+    var wantsGrain: Bool {
+        get { preferences.grainsFilm }
+        set { preferences.grainsFilm = newValue }
+    }
     var control = CameraControl.bias
     var timerSeconds = 0
-    var showsGrid = true
-    var showsLevel = true
+    var showsGrid: Bool {
+        get { preferences.showsGrid }
+        set { preferences.showsGrid = newValue }
+    }
+    var showsLevel: Bool {
+        get { preferences.showsLevel }
+        set { preferences.showsLevel = newValue }
+    }
     var mode = ShootingMode.photo { didSet { shareRecipe() } }
     /// RAW en flits werken per losse opname en gelden dus alleen in de stand Foto.
-    var wantsRAW = false
+    var wantsRAW: Bool {
+        get { preferences.wantsRAW }
+        set { preferences.wantsRAW = newValue }
+    }
     /// Ruw: eigen ontwikkeling zonder ruisonderdrukking.
     var wantsRough = false
     var wantsFlash = false
@@ -263,7 +289,7 @@ final class CameraModel {
 
     func setFilm(_ format: FilmFormat) async {
         guard mode == .film, format != film, status == .ready, !isSwitching, !isCapturing, !isFilming else { return }
-        film = format
+        preferences.filmFormat = format
         await reconfigure()
     }
 
@@ -335,10 +361,17 @@ final class CameraModel {
 
     /// Wat de zoeker toont en de foto krijgt.
     var recipe: EditRecipe {
-        if mode == .film {
-            return EditRecipe(look: look, values: wantsGrain ? [.grain: EditRecipe.roughGrain] : [:], grainSize: 1.5)
-        }
-        return EditRecipe(look: look, values: usesRough ? [.grain: EditRecipe.roughGrain] : [:])
+        let use = grainPreview ?? currentUse, grain = preferences[use]
+        let isOff = use == .film && grainPreview == nil && !wantsGrain
+        return EditRecipe(look: look, values: isOff ? [:] : grain.values, grainSize: grain.size,
+                          usesLookGrain: preferences.usesLookGrain)
+    }
+
+    var currentUse: GrainUse { mode == .film ? .film : (usesRough ? .rough : .photo) }
+
+    /// Opent met de stijl van de vorige keer. Pas aanroepen als de stijlen geladen zijn.
+    func restoreLook() {
+        if let last = library.looks.first(where: { $0.id == preferences.lookID }) { look = last }
     }
 
     private var usesNight: Bool { offersNight && allowsNight }
@@ -453,7 +486,7 @@ final class CameraModel {
         isCapturing = true
         captureID += 1
         let id = captureID
-        let look = look, recipe = recipe, grain = usesRough ? EditRecipe.roughGrain : 0, night = usesNight
+        let recipe = recipe, night = usesNight
         if night || mode == .long {
             progress = "Houd stil"
             await attitude.waitUntilSteady()
@@ -464,7 +497,7 @@ final class CameraModel {
                 Task { @MainActor in self?.finishExposure(id) }
             }
             finishExposure(id)
-            develop(work, look: look, recipe: recipe, grain: grain)
+            develop(work, recipe: recipe)
         } catch {
             finishExposure(id)
             message = error.localizedDescription
@@ -480,7 +513,7 @@ final class CameraModel {
     }
 
     /// Verwerkt en bewaart foto's één voor één op de achtergrond.
-    private func develop(_ work: @escaping Development, look: Look, recipe: EditRecipe, grain: Double) {
+    private func develop(_ work: @escaping Development, recipe: EditRecipe) {
         let previous = darkroom
         pending += 1
         // Geeft de verwerking tijd als je de app meteen sluit.
@@ -499,7 +532,7 @@ final class CameraModel {
                     let preview = UIImage(data: data)?.preparingThumbnail(of: CGSize(width: 180, height: 180))
                     return (photo, original, data, preview)
                 }.value
-                lastShot = EditorInput(data: original, look: look, grain: grain)
+                lastShot = EditorInput(data: original, recipe: recipe)
                 lastFilm = nil
                 thumbnail = preview
                 try await PhotoStore.save(processed: data, raw: photo.raw)

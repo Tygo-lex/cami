@@ -121,6 +121,7 @@ struct EditRecipe: Equatable {
     var framing = Framing()
     /// Korrelgrootte. Film heeft grovere korrel nodig dan een foto om zichtbaar te blijven.
     var grainSize = 1.0
+    var usesLookGrain = true
 
     /// Korrel die Ruw standaard meegeeft, op de schaal van de editor.
     static let roughGrain = 50.0
@@ -132,7 +133,7 @@ struct EditRecipe: Equatable {
     private func amount(_ adjustment: Adjustment) -> Double { (values[adjustment] ?? 0) / 100 }
 
     /// Spreiding van de korrel: die van de stijl en de eigen instelling samen.
-    var grain: Double { hypot(look.grain * strength, amount(.grain) * 0.1) }
+    var grain: Double { hypot(usesLookGrain ? look.grain * strength : 0, amount(.grain) * 0.1) }
 
     /// `seed` laat de korrel in de zoeker leven. Foto's gebruiken altijd nul.
     func apply(to source: CIImage, seed: Int = 0) -> CIImage {

@@ -8,11 +8,8 @@ struct EditorInput: Identifiable {
     let id = UUID()
     /// Onbewerkte opname, zodat je achteraf nog van stijl kunt wisselen.
     let data: Data
-    var look = Look.pure
-    /// Korrel waarmee de foto is gemaakt, in de editor bij te stellen.
-    var grain = 0.0
-
-    var recipe: EditRecipe { EditRecipe(look: look, values: grain > 0 ? [.grain: grain] : [:]) }
+    /// Stijl en korrel waarmee de foto is gemaakt, in de editor bij te stellen.
+    var recipe = EditRecipe()
 }
 
 @MainActor

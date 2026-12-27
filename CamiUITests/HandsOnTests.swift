@@ -10,6 +10,7 @@ final class HandsOnTests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        app.launchArguments = ["-schoon", "1"]
         app.launch()
         XCTAssertTrue(ring.waitForExistence(timeout: 20))
     }
@@ -99,5 +100,29 @@ final class HandsOnTests: XCTestCase {
         app.buttons["Klaar"].tap()
         app.buttons["Film"].tap()
         wait("Terug naar foto's") { shutter.label == "Maak foto" }
+    }
+
+    func testOwnGrainIsRemembered() {
+        app.buttons["Instellingen"].tap()
+        app.buttons["Standaardkorrel"].tap()
+        let film = app.buttons["korrel-Film"], amount = app.sliders["Sterkte"]
+        XCTAssertTrue(film.waitForExistence(timeout: 10))
+        film.tap()
+        wait("Film begint op 50") { amount.value as? String == "50" }
+        amount.adjust(toNormalizedSliderPosition: 0.9)
+        wait("De korrel is sterker") { (Int(amount.value as? String ?? "") ?? 0) > 70 }
+        let chosen = amount.value as? String
+        app.buttons["Klaar"].tap()
+
+        app.launchArguments = []
+        app.launch()
+        XCTAssertTrue(ring.waitForExistence(timeout: 20))
+        app.buttons["Instellingen"].tap()
+        app.buttons["Standaardkorrel"].tap()
+        XCTAssertTrue(film.waitForExistence(timeout: 10))
+        film.tap()
+        wait("De instelling is onthouden") { amount.value as? String == chosen }
+        app.buttons["korrel-herstel"].tap()
+        wait("Herstel geeft weer 50") { amount.value as? String == "50" }
     }
 }
