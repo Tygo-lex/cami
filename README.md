@@ -33,5 +33,5 @@ De IPA is niet ondertekend en moet nog ondertekend worden voordat een iPhone hem
 
 ## Kleurstijlen
 
-Alle meegeleverde LUT's komen van GitHub en vallen onder CC BY 4.0: van GlassMeter en van slay.
+Alle meegeleverde LUT's komen van GitHub: van GlassMeter en slay (CC BY 4.0) en uit de Creative LUT Gallery (MIT).
 Zie `THIRD_PARTY.md` voor de bronbestanden en de verplichte naamsvermelding.

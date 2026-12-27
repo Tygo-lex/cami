@@ -20,7 +20,9 @@ struct Look: Identifiable, Equatable {
         [("linnen", "Linnen", 0.018, 0), ("zomer", "Zomer", 0.022, 0), ("lente", "Lente", 0.02, 0),
          ("markt", "Markt", 0.03, 0), ("neon", "Neon", 0.035, 0), ("dia", "Dia", 0.01, 0),
          ("amber", "Amber", 0.015, 0), ("vaal", "Vaal", 0.025, 0), ("portret", "Portret", 0.01, 0),
-         ("krant", "Krant", 0.045, 0), ("straat", "Straat", 0.06, 0)].compactMap { id, name, grain, vignette in
+         ("krant", "Krant", 0.045, 0), ("straat", "Straat", 0.06, 0),
+         ("roze", "Roze", 0.03, 0), ("goud", "Goud", 0.04, 0), ("kruis", "Kruis", 0.03, 0),
+         ("zilver", "Zilver", 0.04, 0), ("blauwdruk", "Blauwdruk", 0.03, 0), ("sepia", "Sepia", 0.035, 0)].compactMap { id, name, grain, vignette in
             guard let url = bundle.url(forResource: id, withExtension: "cube"),
                   let lut = try? CubeLut(contentsOf: url) else { return nil }
             return Look(id: id, name: name, lut: lut, grain: grain, vignette: vignette)

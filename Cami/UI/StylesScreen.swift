@@ -24,11 +24,14 @@ struct StylesScreen: View {
                 Button("Klaar") { dismiss() }.buttonStyle(KeyStyle(isOn: true, width: nil))
             }
             .padding(16)
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 14) {
-                    ForEach(library.looks) { look in tile(look) }
+            ScrollViewReader { scroll in
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 14) {
+                        ForEach(library.looks) { look in tile(look) }
+                    }
+                    .padding(.horizontal, 16).padding(.bottom, 24)
                 }
-                .padding(.horizontal, 16).padding(.bottom, 24)
+                .onAppear { scroll.scrollTo(selection.id, anchor: .center) }
             }
         }
         .foregroundStyle(Color.ivory)

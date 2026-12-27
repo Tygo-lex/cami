@@ -43,7 +43,7 @@ jobs:
           xcrun simctl install "$UDID" build/sim/Build/Products/Debug-iphonesimulator/Cami.app
           mkdir -p build/schermen
           xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100
-          for SCHERM in camera stijl nacht ruw lang ring stijlen bronnen editor aanpassen uitsnede; do
+          for SCHERM in camera stijl roze nacht ruw lang ring stijlen bronnen editor aanpassen uitsnede; do
             xcrun simctl launch --terminate-running-process "$UDID" nl.websignaal.cami -scherm "$SCHERM"
             sleep 8
             xcrun simctl io "$UDID" screenshot "build/schermen/$SCHERM.png"

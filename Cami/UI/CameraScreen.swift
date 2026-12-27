@@ -114,9 +114,10 @@ struct CameraScreen: View {
             model.wantsRough = true
             model.look = style("straat")
         case "stijl": model.look = style("linnen")
+        case "roze": model.look = style("roze")
         case "bronnen": showsCredits = true
         case "stijlen":
-            model.look = style("zomer")
+            model.look = style("blauwdruk")
             showsStyles = true
         case "ring":
             turnsStyles = false

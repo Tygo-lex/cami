@@ -74,7 +74,8 @@ final class CamiTests: XCTestCase {
     func testBuiltInLooks() throws {
         let looks = Look.builtIn()
         XCTAssertEqual(looks.map(\.id), ["linnen", "zomer", "lente", "markt", "neon", "dia",
-                                          "amber", "vaal", "portret", "krant", "straat"])
+                                          "amber", "vaal", "portret", "krant", "straat",
+                                          "roze", "goud", "kruis", "zilver", "blauwdruk", "sepia"])
         for look in looks {
             XCTAssertEqual(EditRecipe(look: look).apply(to: orange).extent, orange.extent, look.name)
         }
