@@ -29,7 +29,7 @@ Kies in Xcode bij Signing & Capabilities je team om op een iPhone te draaien. De
 
 ## GitHub Actions
 
-De workflow `iOS` test de app in de simulator, bedient hem met een UI-test en levert twee artifacts op: `Cami-unsigned` (IPA) en `schermafbeeldingen` (met een filmpje van de bediening).
+De workflow `iOS` test de app in de simulator, bedient hem met een UI-test en levert drie artifacts op: `Cami-unsigned` (IPA), `schermafbeeldingen` en `bediening` (een filmpje van die UI-test).
 De IPA is niet ondertekend en moet nog ondertekend worden voordat een iPhone hem installeert.
 
 ## Kleurstijlen
