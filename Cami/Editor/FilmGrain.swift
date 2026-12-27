@@ -21,7 +21,9 @@ enum FilmGrain {
 
         let level = CIFilter.colorMatrix()
         level.inputImage = affine.outputImage?.cropped(to: extent)
-        let weight = amount * span * 2, base = 0.5 - weight / 2
+        // Vergroten middelt naburige korrels en kost een vijfde van de sterkte.
+        let gain = scale > 1.02 ? 1.25 : 1
+        let weight = amount * gain * span * 2, base = 0.5 - weight / 2
         level.rVector = CIVector(x: weight, y: 0, z: 0, w: 0)
         level.gVector = CIVector(x: 0, y: weight, z: 0, w: 0)
         level.bVector = CIVector(x: 0, y: 0, z: weight, w: 0)

@@ -51,7 +51,8 @@ final class FilmRecorder: @unchecked Sendable {
     private var last = CMTime.invalid
 
     private static let context = CIContext(options: [.cacheIntermediates: false])
-    private static let space = CGColorSpace(name: CGColorSpace.itur_709)!
+    /// Rec. 709 zoals iOS video afspeelt. Met `itur_709` wordt de film lichter dan de zoeker.
+    private static let space = CGColorSpace(name: CGColorSpace.coreMedia709)!
 
     var hasFailed: Bool { writer.status == .failed }
 
